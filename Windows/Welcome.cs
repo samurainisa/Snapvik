@@ -79,9 +79,24 @@ namespace CaptureApp
         {
             if (Environment.GetEnvironmentVariable("GITHUB_ACTIONS") != "true" || !Environment.Is64BitProcess) return;
             Directory.CreateDirectory("package");
+            // Hidden forms skip painting their child controls in DrawToBitmap.
+            if (!window.Visible)
+            {
+                window.StartPosition = FormStartPosition.Manual;
+                window.Location = new Point(-16000, -16000);
+                window.ShowInTaskbar = false;
+                window.Show();
+            }
+            window.PerformLayout();
+            window.Update();
             using (var bmp = new Bitmap(window.Width, window.Height))
             {
                 window.DrawToBitmap(bmp, new Rectangle(Point.Empty, bmp.Size));
+                int detail = 0;
+                for (int y = 44; y < bmp.Height - 12; y += 3)
+                    for (int x = 12; x < bmp.Width - 12; x += 3)
+                        if (bmp.GetPixel(x, y).GetBrightness() > 0.55f) detail++;
+                if (detail < 40) throw new Exception("Blank preview for " + name);
                 bmp.Save(Path.Combine("package", name + ".png"), System.Drawing.Imaging.ImageFormat.Png);
             }
         }
