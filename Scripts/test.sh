@@ -8,3 +8,6 @@ xcrun swiftc -swift-version 5 -target "$(uname -m)-apple-macosx14.0" \
 xcrun swiftc -swift-version 5 -target "$(uname -m)-apple-macosx14.0" \
     Sources/{Capture,Markup,Palette,Canvas,Pin,Shortcuts,Bindings,KeySettings}.swift Tests/Canvas/main.swift -o .build/CanvasTests
 .build/CanvasTests
+xcrun swiftc -swift-version 5 -target "$(uname -m)-apple-macosx14.0" \
+    Sources/{Updates,UpdateCenter}.swift Tests/Updates/main.swift -o .build/UpdateTests
+.build/UpdateTests

@@ -5,7 +5,7 @@ app="$PWD/.build/Snapvik.app"
 icons="$PWD/.build/Snapvik.iconset"
 mkdir -p "$app/Contents/MacOS" "$app/Contents/Resources" "$icons"
 cp Resources/Info.plist "$app/Contents/"
-cp Resources/Welcome.png "$app/Contents/Resources/"
+cp Resources/Welcome.png Resources/UpdatePublicKey.txt "$app/Contents/Resources/"
 if [[ ! -f "$app/Contents/Resources/Snapvik.icns" || Resources/Snapvik.png -nt "$app/Contents/Resources/Snapvik.icns" ]]; then
     for size in 16 32 128 256 512; do
         for scale in 1 2; do

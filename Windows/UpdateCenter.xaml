@@ -1,0 +1,97 @@
+<Window x:Class="CaptureApp.UpdateCenter" x:ClassModifier="internal"
+    xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+    xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+    Title="Обновления и отзыв · Snapvik" WindowStartupLocation="CenterScreen"
+    WindowStyle="None" AllowsTransparency="True" ResizeMode="NoResize" SizeToContent="WidthAndHeight"
+    Background="Transparent" Foreground="{DynamicResource Ink}" FontSize="14" PreviewKeyDown="KeyPressed"
+    FontFamily="{StaticResource TextFont}" UseLayoutRounding="True" TextOptions.TextFormattingMode="Display">
+    <Window.Resources>
+        <Style x:Key="Detail" TargetType="TextBlock">
+            <Setter Property="Foreground" Value="{DynamicResource Muted}" />
+            <Setter Property="TextWrapping" Value="Wrap" />
+            <Setter Property="FontSize" Value="13" />
+            <Setter Property="LineHeight" Value="19" />
+        </Style>
+        <Style x:Key="Symbol" TargetType="TextBlock">
+            <Setter Property="FontFamily" Value="{StaticResource GlyphFont}" />
+            <Setter Property="VerticalAlignment" Value="Center" />
+            <Setter Property="FontSize" Value="16" />
+            <Setter Property="Margin" Value="0,1,9,0" />
+        </Style>
+    </Window.Resources>
+    <Border Width="514" Background="{DynamicResource Surface}" BorderThickness="1" BorderBrush="{DynamicResource Stroke}" CornerRadius="20">
+        <DockPanel>
+            <DockPanel DockPanel.Dock="Top" Background="Transparent" MouseLeftButtonDown="MoveWindow" Margin="23,20,20,18">
+                <Image Width="46" Height="46" Source="Art/Snapvik.png" RenderOptions.BitmapScalingMode="HighQuality" />
+                <Button Click="Dismiss" DockPanel.Dock="Right" Width="32" Height="32" VerticalAlignment="Top"
+                        Padding="0" ToolTip="Закрыть" AutomationProperties.Name="Закрыть">
+                    <TextBlock FontFamily="{StaticResource GlyphFont}" FontSize="13" Text="&#xE711;" />
+                </Button>
+                <StackPanel Margin="12,0,0,0" VerticalAlignment="Center">
+                    <TextBlock FontSize="22" FontWeight="SemiBold" Text="Обновления и отзыв" />
+                    <TextBlock x:Name="VersionText" Style="{StaticResource Detail}" Margin="0,2,0,0" />
+                </StackPanel>
+            </DockPanel>
+            <ScrollViewer VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled">
+                <StackPanel Margin="24,0,24,22">
+                    <Border Background="{DynamicResource Tile}" CornerRadius="15" Padding="17,15,17,16">
+                        <StackPanel>
+                            <DockPanel>
+                                <TextBlock x:Name="SizeText" DockPanel.Dock="Right" Style="{StaticResource Detail}"
+                                           VerticalAlignment="Center" Margin="8,0,0,0" />
+                                <TextBlock x:Name="Status" FontWeight="SemiBold" FontSize="17" TextWrapping="Wrap"
+                                           AutomationProperties.LiveSetting="Polite" />
+                            </DockPanel>
+                            <ScrollViewer MaxHeight="114" Margin="0,6,0,0" VerticalScrollBarVisibility="Auto"
+                                          HorizontalScrollBarVisibility="Disabled" Focusable="False">
+                                <TextBlock x:Name="Notes" Style="{StaticResource Detail}" />
+                            </ScrollViewer>
+                            <ProgressBar x:Name="Progress" Height="4" Margin="0,13,0,0" Visibility="Collapsed" BorderThickness="0"
+                                         Foreground="{DynamicResource Accent}" Background="{DynamicResource Stroke}" />
+                            <DockPanel Margin="0,16,0,0">
+                                <Button x:Name="DownloadButton" Style="{StaticResource Primary}" Click="Download"
+                                        Content="Скачать" Padding="18,9" Margin="0,0,9,0" />
+                                <Button x:Name="CheckButton" Click="Check" Content="Проверить" Padding="15,9" />
+                                <Button Background="Transparent" HorizontalAlignment="Right" Click="OpenRelease"
+                                        AutomationProperties.Name="Открыть релиз" ToolTip="Открыть релиз на GitHub" Padding="7,6">
+                                    <StackPanel Orientation="Horizontal">
+                                        <TextBlock Text="Открыть релиз" />
+                                        <TextBlock Style="{StaticResource Symbol}" Text="&#xE8A7;" Margin="7,1,0,0" FontSize="13" />
+                                    </StackPanel>
+                                </Button>
+                            </DockPanel>
+                        </StackPanel>
+                    </Border>
+                    <DockPanel Margin="3,18,0,19">
+                        <CheckBox x:Name="Daily" DockPanel.Dock="Right" Style="{StaticResource Switch}" Click="ChangeDaily"
+                                  Margin="12,0,0,0" AutomationProperties.Name="Проверять раз в сутки" />
+                        <StackPanel>
+                            <Label Target="{Binding ElementName=Daily}" Foreground="{DynamicResource Ink}" Padding="0"
+                                   FontWeight="SemiBold" Content="Проверять раз в сутки" />
+                            <TextBlock Style="{StaticResource Detail}" Margin="0,4,0,0"
+                                       Text="Snapvik запросит список обновлений на GitHub. Загрузка начнётся только по вашей команде." />
+                        </StackPanel>
+                    </DockPanel>
+                    <Border Height="1" Background="{DynamicResource Stroke}" />
+                    <TextBlock FontSize="17" FontWeight="SemiBold" Text="Обратная связь" Margin="3,17,0,6" />
+                    <TextBlock Style="{StaticResource Detail}" Margin="3,0,3,14"
+                               Text="Обращения публичны. Нужен аккаунт GitHub. Снимки и журналы не прикладываются автоматически." />
+                    <UniformGrid Rows="1" Columns="2">
+                        <Button Click="ReportBug" Height="42" Margin="0,0,5,0" AutomationProperties.Name="Сообщить об ошибке">
+                            <StackPanel Orientation="Horizontal">
+                                <TextBlock Style="{StaticResource Symbol}" Text="&#xE7BA;" />
+                                <TextBlock Text="Сообщить об ошибке" />
+                            </StackPanel>
+                        </Button>
+                        <Button Click="SuggestIdea" Height="42" Margin="5,0,0,0" AutomationProperties.Name="Предложить идею">
+                            <StackPanel Orientation="Horizontal">
+                                <TextBlock Style="{StaticResource Symbol}" Text="&#xEA80;" />
+                                <TextBlock Text="Предложить идею" />
+                            </StackPanel>
+                        </Button>
+                    </UniformGrid>
+                </StackPanel>
+            </ScrollViewer>
+        </DockPanel>
+    </Border>
+</Window>

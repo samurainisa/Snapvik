@@ -1,0 +1,26 @@
+name: Оставить отзыв или предложить идею
+description: Поделитесь впечатлениями от Snapvik или предложите улучшение.
+labels: ["enhancement"]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        **Сообщение будет видно всем.** Не публикуйте личные данные, пароли и содержимое переписки. Скриншот не нужен.
+  - type: textarea
+    id: feedback
+    attributes:
+      label: Чем хотите поделиться?
+      description: Расскажите, что понравилось, что мешает или какой функции вам не хватает.
+      placeholder: Часто делаю снимки для инструкций. Хочется сохранять их в одну папку без выбора пути каждый раз.
+    validations:
+      required: true
+  - type: input
+    id: version
+    attributes:
+      label: Версия Snapvik
+      placeholder: "1.3.0"
+  - type: input
+    id: platform
+    attributes:
+      label: Платформа
+      placeholder: windows-x64, windows-x86 или macos-arm64

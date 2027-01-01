@@ -1,0 +1,31 @@
+name: Сообщить об ошибке
+description: Расскажите, что не сработало в Snapvik.
+labels: ["bug"]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        **Сообщение будет видно всем.** Не публикуйте личные данные, пароли и содержимое переписки. Скриншот не нужен.
+  - type: textarea
+    id: problem
+    attributes:
+      label: Что пошло не так?
+      description: Укажите, какого результата вы ожидали и что получили.
+      placeholder: Нажимаю «Копировать», а при вставке появляется предыдущий снимок.
+    validations:
+      required: true
+  - type: textarea
+    id: steps
+    attributes:
+      label: Как повторить ошибку?
+      placeholder: Делаю два снимка подряд, копирую второй и вставляю его в документ.
+  - type: input
+    id: version
+    attributes:
+      label: Версия Snapvik
+      placeholder: "1.3.0"
+  - type: input
+    id: platform
+    attributes:
+      label: Платформа
+      placeholder: windows-x64, windows-x86 или macos-arm64

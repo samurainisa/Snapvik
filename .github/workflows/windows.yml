@@ -6,6 +6,8 @@ on:
       - 'Windows/**'
       - 'Resources/Welcome.png'
       - 'Resources/Snapvik.png'
+      - 'Resources/UpdatePublicKey.txt'
+      - 'Tests/Updates/fixture.json'
       - 'global.json'
       - 'Scripts/build-windows.ps1'
       - '.github/workflows/windows.yml'

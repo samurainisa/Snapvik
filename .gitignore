@@ -8,3 +8,5 @@ self-test-error.txt
 Windows/bin/
 Windows/obj/
 Windows/*_wpftmp.csproj
+Scripts/__pycache__/
+Tests/**/__pycache__/

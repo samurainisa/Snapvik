@@ -84,6 +84,15 @@
                 <Label Target="{Binding ElementName=StartupSwitch}" HorizontalContentAlignment="Right"
                        Padding="0,0,7,0" FontSize="13" VerticalAlignment="Center" Foreground="{DynamicResource Ink}">Запуск при входе</Label>
             </DockPanel>
+            <Button x:Name="UpdateButton" Tag="updates" Click="Command" Background="Transparent" Padding="3,7"
+                    HorizontalContentAlignment="Stretch" AutomationProperties.Name="Обновления и отзыв">
+                <DockPanel>
+                    <TextBlock Style="{StaticResource Glyph}" Text="&#xE895;" />
+                    <TextBlock x:Name="UpdateBadge" DockPanel.Dock="Right" FontSize="13" VerticalAlignment="Center"
+                               Margin="0,0,3,0" FontWeight="SemiBold" Foreground="{DynamicResource Accent}" />
+                    <TextBlock Text="Обновления и отзыв" />
+                </DockPanel>
+            </Button>
             <TextBlock x:Name="Warning" Foreground="{DynamicResource Muted}" TextWrapping="Wrap" FontSize="13"
                        Margin="4,9,4,1" Visibility="Collapsed" />
         </StackPanel>

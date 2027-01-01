@@ -33,6 +33,7 @@ struct KeyCommand: Identifiable {
         .init("timer", "Переключить таймер", "timer", scope: .global),
         .init("settings", "Настройки", "gearshape", scope: .global),
         .init("bindings", "Управление", "keyboard", scope: .global),
+        .init("updates", "Обновления и отзыв", "arrow.down.circle", scope: .global),
         .init("closePins", "Закрыть закреплённые снимки", "pin.slash", scope: .global)
     ]
 

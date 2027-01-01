@@ -21,6 +21,9 @@ internal static class TestSuite
                 throw new Exception("Unexpected Windows UI dependency.");
             Theme.Apply(false);
             Prefs.SelfTest();
+            UpdateFeed.SelfTest();
+            if (UpdateMonitor.IsDue(90000, 3601) || !UpdateMonitor.IsDue(90000, 3600) || !UpdateMonitor.IsDue(100, 0))
+                throw new Exception("Update schedule.");
             Images.SelfTest();
             NativeTray.SelfTest();
             Desktop.SelfTest();
@@ -53,14 +56,28 @@ internal static class TestSuite
         if (ci && new System.Windows.Interop.WindowInteropHelper(menu).EnsureHandle() == IntPtr.Zero)
             throw new Exception("Native launcher creation failed.");
         menu.Close();
-        var expanded = new Launcher(5, true, 2, "Ctrl+Alt+F9", _ => { });
+        var expanded = new Launcher(5, true, 2, "Ctrl+Alt+F9", command => invoked = command);
         if (expanded.ClosePins.Visibility != Visibility.Visible || expanded.StartupSwitch.IsChecked != true ||
             expanded.Warning.Visibility != Visibility.Visible) throw new Exception("Missing expanded menu actions.");
+        expanded.UpdateButton.RaiseEvent(new RoutedEventArgs(System.Windows.Controls.Primitives.ButtonBase.ClickEvent));
+        if (invoked != "updates") throw new Exception("Invalid update action.");
+        expanded.UpdateBadge.Text = "Есть 1.4.0";
         Preview((FrameworkElement)expanded.Content, "Menu-more" + suffix, 388, 0);
         expanded.Close();
         var welcome = new Welcome(() => { });
         Preview((FrameworkElement)welcome.Content, "Welcome" + suffix, 494, 0);
         welcome.Close();
+        using var monitor = new UpdateMonitor();
+        var update = new UpdateCenter(monitor);
+        if (update.Daily.IsChecked != false || update.DownloadButton.Visibility != Visibility.Collapsed)
+            throw new Exception("Unexpected update UI defaults.");
+        var version = UpdateFeed.Current;
+        var simulated = new Release(new Version(version.Major, version.Minor + 1, 0),
+            "Быстрее открывается редактор снимков. Улучшено выделение области на нескольких мониторах.", 68313673, new string('0', 64));
+        update.Render(simulated, false, null);
+        if (update.DownloadButton.Visibility != Visibility.Visible) throw new Exception("Missing update action.");
+        Preview((FrameworkElement)update.Content, "Update" + suffix, 514, 0);
+        update.Close();
     }
 
     // Render synthetic WPF visuals without opening a desktop or touching the system clipboard.

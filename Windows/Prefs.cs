@@ -19,7 +19,7 @@ internal static class Prefs
     // These are also used by the hotkey registrar. They are NOT WPF's Key/ModifierKeys values.
     internal const int KeyCode = 0xffff, Shift = 0x10000, Control = 0x20000, Alt = 0x40000;
     internal static readonly string[] Globals =
-        { "area", "window", "display", "menu", "open", "quick", "timer", "settings", "closePins" };
+        { "area", "window", "display", "menu", "open", "quick", "timer", "settings", "updates", "closePins" };
     internal static readonly string[] Tools =
         { "select", "pen", "line", "arrow", "box", "highlight", "text", "redact", "number", "color", "width",
           "undo", "redo", "pin", "save", "copy", "cancel" };
@@ -45,6 +45,7 @@ internal static class Prefs
         Add("quick", "Сразу в буфер", Key.None, "global");
         Add("timer", "Сменить таймер", Key.None, "global");
         Add("settings", "Настройки", Key.None, "global");
+        Add("updates", "Обновления и отзыв", Key.None, "global");
         Add("closePins", "Закрыть все закреплённые", Key.None, "global");
 
         Add("select", "Выделение", Key.V);
@@ -136,6 +137,25 @@ internal static class Prefs
             if (!warned) MessageBox.Show("Не удалось записать настройки. Изменения действуют до выхода из программы.", Brand);
             warned = true;
         }
+    }
+
+    internal static bool AutoUpdates { get => Get("autoUpdates", "0") == "1"; set => Set("autoUpdates", value ? "1" : "0"); }
+    internal static string UpdateEnvelope => Get("updateEnvelope", "");
+    internal static long LastVerified => Timestamp("updateVerified");
+    private static long Timestamp(string key) =>
+        long.TryParse(Get(key, ""), NumberStyles.None, CultureInfo.InvariantCulture, out long seconds) ? seconds : 0;
+
+    internal static void CacheRelease(string envelope)
+    {
+        values["updateEnvelope"] = envelope;
+        values["updateVerified"] = DateTimeOffset.UtcNow.ToUnixTimeSeconds().ToString(CultureInfo.InvariantCulture);
+        Save();
+    }
+
+    internal static long LastCheck
+    {
+        get => Timestamp("updateCheck");
+        set => Set("updateCheck", value.ToString(CultureInfo.InvariantCulture));
     }
 
     internal static bool Quick { get => Get("quick", "0") == "1"; set => Set("quick", value ? "1" : "0"); }
@@ -275,9 +295,13 @@ internal static class Prefs
     internal static void SelfTest()
     {
         if (!testMode) throw new InvalidOperationException();
-        if (Commands.Count != 45 || Commands.Select(c => c.Id).Distinct().Count() != 45 ||
+        if (Commands.Count != 46 || Commands.Select(c => c.Id).Distinct().Count() != 46 ||
             Tools.Length != 17 || !Tools.All(id => Commands.Any(c => c.Id == id)))
             throw new Exception("Incomplete controls");
+        if (AutoUpdates || LastCheck != 0 || Binding("updates") != 0) throw new Exception("Unexpected update opt-in");
+        AutoUpdates = true;
+        LastCheck = 1819200000;
+        if (!AutoUpdates || LastCheck != 1819200000) throw new Exception("Update preferences");
         if (Binding("area") != 196658 || Match(Encode(Key.Enter, ModifierKeys.None), "editor") != "copy" ||
             Match(Encode(Key.C, ModifierKeys.Control), "pin") != "copy" || Format(196658) != "Ctrl+Shift+2")
             throw new Exception("Default virtual key translation");

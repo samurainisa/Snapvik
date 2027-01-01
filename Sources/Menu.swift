@@ -3,11 +3,12 @@ import SwiftUI
 import ServiceManagement
 
 enum MenuAction {
-    case capture(CaptureKind), openImage, permission, closePins, bindings, quit
+    case capture(CaptureKind), openImage, permission, closePins, bindings, updates, quit
 }
 
 @MainActor @Observable
 final class MenuState {
+    let updates = UpdateCenter()
     var settings = false
     var access = false
     var requested = UserDefaults.standard.bool(forKey: "access.prompt.snapvik")
@@ -153,7 +154,13 @@ struct SnapvikMenu: View {
                     .accessibilityLabel("Таймер снимка").help(bindings.help("timer"))
                 Button { state.settings = true; state.message = nil } label: {
                     Image(systemName: "gearshape").font(.system(size: 16)).frame(width: 28, height: 28)
-                }.buttonStyle(.plain).foregroundStyle(.secondary).accessibilityLabel("Настройки")
+                        .overlay(alignment: .topTrailing) {
+                            if state.updates.release != nil {
+                                Circle().fill(accent).frame(width: 7, height: 7)
+                            }
+                        }
+                }.buttonStyle(.plain).foregroundStyle(.secondary)
+                    .accessibilityLabel(state.updates.release == nil ? "Настройки" : "Настройки. Доступно обновление")
                     .help(bindings.help("settings")).keyboardShortcut(",", modifiers: .command)
             } else {
                 Text("v\(Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String ?? "1.0")")
@@ -230,6 +237,20 @@ struct SnapvikMenu: View {
             }
             .buttonStyle(TileStyle())
             .help(bindings.help("bindings"))
+            Button { state.perform?(.updates) } label: {
+                HStack(spacing: 8) {
+                    Image(systemName: "arrow.down.circle").font(.system(size: 16)).foregroundStyle(accent)
+                    Text("Обновления и отзыв").fontWeight(.medium)
+                    Spacer(minLength: 0)
+                    if let release = state.updates.release {
+                        Text("v\(release.version.description)").font(.caption.bold()).foregroundStyle(accent)
+                            .lineLimit(1).minimumScaleFactor(0.7)
+                    }
+                    Image(systemName: "chevron.right").foregroundStyle(.secondary)
+                }.padding(.horizontal, 12).frame(height: 40)
+            }
+            .buttonStyle(TileStyle())
+            .help(bindings.help("updates"))
             HStack {
                 Text("Запускать при входе")
                 Spacer()

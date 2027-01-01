@@ -22,6 +22,8 @@ public partial class App : Application
     private Launcher launcher;
     private Welcome welcome;
     private Preferences preferences;
+    private UpdateMonitor monitor;
+    private UpdateCenter updates;
     private Window active, toast;
     private ContextMenu context;
     private readonly List<Pin> pins = new();
@@ -54,6 +56,9 @@ public partial class App : Application
             SystemEvents.UserPreferenceChanged += OnPreferenceChanged;
             tray = new NativeTray(Dispatch);
             BindKeys();
+            monitor = new UpdateMonitor();
+            monitor.Changed += UpdateBadge;
+            monitor.Start();
             if (Prefs.FirstRun && Array.IndexOf(e.Args, "--login") < 0)
             {
                 welcome = new Welcome(() => Dispatch("menu"));
@@ -77,6 +82,7 @@ public partial class App : Application
         {
             SystemEvents.UserPreferenceChanged -= OnPreferenceChanged;
             countdown?.Cancel();
+            monitor?.Dispose();
             tray?.Dispose();
             instance.ReleaseMutex();
             instance.Dispose();
@@ -108,7 +114,7 @@ public partial class App : Application
                 foreach (var pin in pins.ToArray()) pin.RefitDisplays();
                 return;
             }
-            if (modal) return;
+            if (modal || updates?.SelectingFile == true) return;
             if (preferences != null)
             {
                 if (preferences.WindowState == WindowState.Minimized) preferences.WindowState = WindowState.Normal;
@@ -133,6 +139,7 @@ public partial class App : Application
                     break;
                 case "open": OpenImage(); break;
                 case "settings": ShowPreferences(); break;
+                case "updates": ShowUpdates(); break;
                 case "quick":
                     Prefs.Quick = !Prefs.Quick;
                     if (launcher == null) Notify(Prefs.Quick ? "Сразу в буфер включено" : "Разметка включена");
@@ -153,6 +160,25 @@ public partial class App : Application
         catch (Exception ex) { Error(ex); }
     }
 
+    private void ShowUpdates()
+    {
+        if (updates == null)
+        {
+            var window = new UpdateCenter(monitor);
+            updates = window;
+            window.Closed += (_, _) => updates = null;
+            window.Show();
+        }
+        if (updates.WindowState == WindowState.Minimized) updates.WindowState = WindowState.Normal;
+        updates.Activate();
+    }
+
+    private void UpdateBadge()
+    {
+        if (launcher == null) return;
+        launcher.UpdateBadge.Text = monitor.Latest?.Available == true ? $"Есть {monitor.Latest.Version}" : "";
+    }
+
     private void ShowPreferences()
     {
         preferences = new Preferences();
@@ -170,6 +196,7 @@ public partial class App : Application
     {
         var menu = new Launcher(delay, Login.Enabled, pins.Count, unavailable, Dispatch);
         launcher = menu;
+        UpdateBadge();
         menu.Closed += (_, _) => { if (launcher == menu) launcher = null; };
         Position(menu, Desktop.Cursor, false);
         menu.Show();

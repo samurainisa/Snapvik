@@ -5,6 +5,7 @@
 <p align="center">Снимки экрана, разметка и закрепление поверх окон на macOS и Windows.</p>
 <p align="center">
   <a href="https://github.com/samurainisa/Snapvik/releases/latest">Последний релиз</a>
+  · <a href="https://github.com/samurainisa/Snapvik/issues/new/choose">Обратная связь</a>
   · <a href="#controls">Настроить управление</a>
   · <a href="#build">Собрать из исходников</a>
   · <a href="LICENSE">MIT</a>
@@ -18,11 +19,11 @@
 
 | Платформа | Файл | Требования |
 | --- | --- | --- |
-| Mac с Apple Silicon · 1.1.0 | [ZIP для ARM64](https://github.com/samurainisa/Snapvik/releases/download/v1.1.0/Snapvik-1.1.0-macos-arm64.zip) | macOS 14 или новее |
-| Windows 64 бит · 1.2.0 | [EXE для x64](https://github.com/samurainisa/Snapvik/releases/download/v1.2.0/Snapvik-1.2.0-windows-x64.exe) | Windows 11 и поддерживаемые выпуски Windows 10 |
-| Windows 32 бита · 1.2.0 | [EXE для x86](https://github.com/samurainisa/Snapvik/releases/download/v1.2.0/Snapvik-1.2.0-windows-x86.exe) | Поддерживаемые 32-разрядные выпуски Windows 10 |
+| Mac с Apple Silicon · 1.3.0 | [ZIP для ARM64](https://github.com/samurainisa/Snapvik/releases/download/v1.3.0/Snapvik-1.3.0-macos-arm64.zip) | macOS 14 или новее |
+| Windows 64 бит · 1.3.0 | [EXE для x64](https://github.com/samurainisa/Snapvik/releases/download/v1.3.0/Snapvik-1.3.0-windows-x64.exe) | Windows 11 и поддерживаемые выпуски Windows 10 |
+| Windows 32 бита · 1.3.0 | [EXE для x86](https://github.com/samurainisa/Snapvik/releases/download/v1.3.0/Snapvik-1.3.0-windows-x86.exe) | Поддерживаемые 32-разрядные выпуски Windows 10 |
 
-[Контрольные суммы SHA-256](https://github.com/samurainisa/Snapvik/releases/download/v1.2.0/SHA256SUMS.txt) · [Что изменилось](https://github.com/samurainisa/Snapvik/releases/tag/v1.2.0)
+[Контрольные суммы SHA-256](https://github.com/samurainisa/Snapvik/releases/download/v1.3.0/SHA256SUMS.txt) · [Что изменилось](https://github.com/samurainisa/Snapvik/releases/tag/v1.3.0)
 
 ### macOS
 
@@ -39,13 +40,13 @@
 
 ### Windows
 
-Snapvik 1.2 использует WPF на .NET 10 LTS и подстраивается под светлую или тёмную тему Windows. В каждом EXE уже есть среда выполнения. [Системные требования .NET 10](https://github.com/dotnet/core/blob/main/release-notes/10.0/supported-os.md).
+Snapvik для Windows использует WPF на .NET 10 LTS и подстраивается под светлую или тёмную тему Windows. В каждом EXE уже есть среда выполнения. [Системные требования .NET 10](https://github.com/dotnet/core/blob/main/release-notes/10.0/supported-os.md).
 
 1. Сохраните один EXE в папку, где он останется. Установщик не нужен. Запустите файл и щёлкните по мятному значку рядом с часами. Он может находиться в списке скрытых значков.
 2. Включите «Запуск при входе», если хотите запускать Snapvik вместе с Windows. После переноса EXE в другую папку включите автозапуск заново.
 3. Нажмите «Настройки», чтобы сменить сочетания. Если вы переназначили обе кнопки мыши, **Shift + щелчок по значку** откроет дополнительное меню.
 
-**Обновление с 1.1.0 в Windows.** Закройте Snapvik через меню в трее и запустите новый EXE. Он читает прежние настройки из `%LocalAppData%\Sadovikov\Capture\preferences.ini`. Если имя файла или путь изменились, включите «Запуск при входе» в новой версии, чтобы обновить путь.
+**Обновление в Windows.** Закройте Snapvik через меню в трее и запустите новый EXE. Он читает прежние настройки из `%LocalAppData%\Sadovikov\Capture\preferences.ini`. Если имя файла или путь изменились, включите «Запуск при входе» в новой версии, чтобы обновить путь.
 
 Сборка macOS подписана локально (ad hoc) и не проходила нотариальную проверку Apple. У EXE нет цифровой подписи издателя. Система может предупредить о скачанном приложении или заблокировать его запуск. Можно проверить исходный код и [собрать приложение самостоятельно](#build).
 
@@ -54,10 +55,26 @@ Snapvik 1.2 использует WPF на .NET 10 LTS и подстраивае�
   <img src="Docs/Menu-windows.png" alt="Меню Snapvik в Windows" width="320">
 </p>
 
+## Обновления и обратная связь
+
+Начиная с версии 1.3.0 на Mac нажмите шестерёнку в меню Snapvik, в Windows откройте меню значка в трее. Выберите **«Обновления и отзыв» → «Проверить»**. Для этого окна можно назначить сочетание клавиш. Если у вас более ранняя версия, один раз установите [последний выпуск](https://github.com/samurainisa/Snapvik/releases/latest) вручную.
+
+При желании включите проверку раз в сутки. По умолчанию она выключена. При проверке Snapvik запрашивает у GitHub описание последнего выпуска и проверяет его подпись. Кнопка **«Скачать»** загружает полную сборку для вашей платформы. Перед сохранением Snapvik сверяет размер и SHA-256 с подписанными данными.
+
+Для установки завершите Snapvik. На Mac распакуйте ZIP и замените приложение в «Программах». В Windows замените прежний EXE, сохранив имя и путь для автозапуска. Запустите обновлённый Snapvik.
+
+<p align="center">
+  <img src="Docs/Updates-mac.png" alt="Проверка обновлений и формы обратной связи на Mac" width="420">
+</p>
+
+[Сообщить об ошибке](https://github.com/samurainisa/Snapvik/issues/new?template=bug.yml) · [Оставить отзыв или предложить идею](https://github.com/samurainisa/Snapvik/issues/new?template=idea.yml)
+
+Формы открываются в браузере. Для отправки нужен аккаунт GitHub. Из приложения в форму передаются только версия и платформа. Снимки и журналы не прикладываются. **Обращения публичные** — не указывайте пароли и личные данные.
+
 <a id="controls"></a>
 ## Настроить управление
 
-На Mac откройте **шестерёнку → «Клавиши, мышь и панель»**. В Windows выберите **«Настройки»** в меню Snapvik. Нажмите **Ctrl+F** и введите, например, «стрелка», чтобы найти команду и кнопку на панели. Изменения сохраняются на компьютере. На Mac доступны 50 команд клавиатуры, в Windows — 45.
+На Mac откройте **шестерёнку → «Клавиши, мышь и панель»**. В Windows выберите **«Настройки»** в меню Snapvik. Нажмите **Ctrl+F** и введите, например, «стрелка», чтобы найти команду и кнопку на панели. Изменения сохраняются на компьютере. На Mac доступна 51 команда клавиатуры, в Windows — 46.
 
 | Вкладка | Что можно изменить |
 | --- | --- |
@@ -144,6 +161,8 @@ open .build/Snapvik.app
 Сценарий собирает WPF-проект `Windows/Snapvik.csproj` в автономные EXE для x64 и x86 в папке `.build` и запускает их с параметром `--self-test`. Для теста обоих файлов используйте 64-разрядную Windows. [Сборки Windows в GitHub Actions](https://github.com/samurainisa/Snapvik/actions/workflows/windows.yml).
 
 Автотесты работают на синтетических изображениях. Захват реального рабочего стола, регистрацию системных сочетаний и автозапуск стоит проверить на целевом компьютере.
+
+[Как выпустить патч для обеих платформ](Docs/Releasing.md)
 
 ## Лицензия
 

@@ -126,7 +126,7 @@ internal partial class Preferences : Window
     {
         "area" => 0xE7A8, "window" => 0xE923, "display" or "fullscreen" => 0xE7F4,
         "menu" => 0xE700, "open" => 0xE838, "quick" => 0xE77F, "timer" => 0xE916,
-        "settings" => 0xE713, "closePins" => 0xE77A, "clear" => 0xE74D, "mouse" => 0xE962,
+        "settings" => 0xE713, "updates" => 0xE895, "closePins" => 0xE77A, "clear" => 0xE74D, "mouse" => 0xE962,
         "all" => 0xE8B3, "togglebar" => 0xE8A0, "zoomin" => 0xE8A3, "zoomout" => 0xE71F,
         "zoomreset" => 0xE721, "up" or "fastup" => 0xE70E, "down" or "fastdown" => 0xE70D,
         "left" or "fastleft" => 0xE76B, "right" or "fastright" => 0xE76C, _ => 0xE765
@@ -392,6 +392,10 @@ internal partial class Preferences : Window
                 window.Navigation.SelectedIndex = i;
                 if (window.Rows.Children.Count == 0 || window.Heading.Text != Titles[i])
                     throw new Exception("Missing preferences page " + i);
+                if (i == 0 && !window.Rows.Children.OfType<Border>().Select(card => card.Child).OfType<StackPanel>()
+                    .SelectMany(group => group.Children.OfType<DockPanel>()).SelectMany(row => row.Children.OfType<TextBlock>())
+                    .Any(label => label.Text == Prefs.Title("updates")))
+                    throw new Exception("Missing update shortcut in general settings.");
                 TestSuite.Preview((FrameworkElement)window.Content, "Preferences-" + i, 920, 640);
             }
             Theme.Apply(true);

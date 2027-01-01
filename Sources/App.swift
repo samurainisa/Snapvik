@@ -51,6 +51,7 @@ final class Snapvik: NSObject, NSApplicationDelegate {
         }
         bindings.start { [weak self] in self?.dispatch($0) }
         state.refresh()
+        state.updates.schedule()
         // The installer can opt the user in once. Subsequent launches respect macOS settings.
         if CommandLine.arguments.contains("--enable-login") && !state.login && !state.approval {
             state.setLogin(true)
@@ -102,6 +103,7 @@ final class Snapvik: NSObject, NSApplicationDelegate {
 
     func applicationWillTerminate(_ notification: Notification) {
         clearSession()
+        state.updates.cancel()
         pins.closeAll()
         NSWorkspace.shared.notificationCenter.removeObserver(self)
     }
@@ -125,7 +127,7 @@ final class Snapvik: NSObject, NSApplicationDelegate {
     }
 
     private func dispatch(_ action: String) {
-        guard !modal else { return }
+        guard !modal, state.updates.phase != .choosing else { return }
         Welcome.shared.dismiss()
         if pending != nil { clearSession(); return }
         if !windows.isEmpty {
@@ -141,7 +143,11 @@ final class Snapvik: NSObject, NSApplicationDelegate {
         case "settings": showMenu(settings: true)
         case "bindings":
             hideMenu()
+            state.updates.hide()
             bindings.showSettings()
+        case "updates":
+            hideMenu()
+            state.updates.show()
         case "timer":
             let options = [0, 3, 5, 10]
             let index = options.firstIndex(of: state.delay) ?? 0
@@ -162,7 +168,7 @@ final class Snapvik: NSObject, NSApplicationDelegate {
     }
 
     private func showMenu(settings: Bool = false) {
-        guard !modal, windows.isEmpty, pending == nil else { return }
+        guard !modal, state.updates.phase != .choosing, windows.isEmpty, pending == nil else { return }
         Welcome.shared.dismiss()
         bindings.hideSettings()
         rememberApp()
@@ -203,6 +209,7 @@ final class Snapvik: NSObject, NSApplicationDelegate {
         case .permission: askPermission()
         case .closePins: pins.closeAll()
         case .bindings: dispatch("bindings")
+        case .updates: dispatch("updates")
         case .quit: NSApp.terminate(nil)
         }
     }
@@ -223,10 +230,11 @@ final class Snapvik: NSObject, NSApplicationDelegate {
     }
 
     private func begin(_ kind: CaptureKind) {
-        guard !modal else { return }
+        guard !modal, state.updates.phase != .choosing else { return }
         if pending != nil || !windows.isEmpty { clearSession(); return }
         Welcome.shared.dismiss()
         bindings.hideSettings()
+        state.updates.hide()
         rememberApp()
         hideMenu()
         hud.dismiss()
@@ -365,7 +373,8 @@ final class Snapvik: NSObject, NSApplicationDelegate {
     }
 
     private func openImage() {
-        guard !modal, windows.isEmpty else { return }
+        guard !modal, state.updates.phase != .choosing, windows.isEmpty else { return }
+        state.updates.hide()
         rememberApp()
         hideMenu()
         NSApp.activate(ignoringOtherApps: true)
