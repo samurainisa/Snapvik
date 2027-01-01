@@ -206,7 +206,7 @@ namespace CaptureApp
 
         private void RunCommand(string id)
         {
-            if (stopping || modal || string.IsNullOrEmpty(id)) return;
+            if (stopping || (modal && id != "displayChanged") || string.IsNullOrEmpty(id)) return;
             try
             {
                 if (id == "displayChanged")

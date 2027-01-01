@@ -279,6 +279,7 @@ namespace CaptureApp
                 for (int i = 0; i < p.pages.Length; i++)
                 {
                     p.Switch(i);
+                    TestSuite.Preview(p, "Preferences-" + i);
                     if (p.content.Controls.Count == 0) throw new Exception("Empty controls page");
                     foreach (Control row in p.content.Controls)
                         foreach (Control child in row.Controls)

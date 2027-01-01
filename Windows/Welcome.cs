@@ -74,6 +74,18 @@ namespace CaptureApp
 
     internal static class TestSuite
     {
+        // Render synthetic, offscreen previews only during the Windows CI job.
+        internal static void Preview(Form window, string name)
+        {
+            if (Environment.GetEnvironmentVariable("GITHUB_ACTIONS") != "true" || !Environment.Is64BitProcess) return;
+            Directory.CreateDirectory("package");
+            using (var bmp = new Bitmap(window.Width, window.Height))
+            {
+                window.DrawToBitmap(bmp, new Rectangle(Point.Empty, bmp.Size));
+                bmp.Save(Path.Combine("package", name + ".png"), System.Drawing.Imaging.ImageFormat.Png);
+            }
+        }
+
         internal static int Run()
         {
             try
@@ -82,9 +94,15 @@ namespace CaptureApp
                 Program.SelfTest();
                 Editor.SelfTest();
                 Preferences.SelfTest();
+                using (var icon = Icon.ExtractAssociatedIcon(Application.ExecutablePath))
+                using (var menu = new Launcher(icon, 0, false, 0, "", id => { }))
+                    Preview(menu, "Menu");
                 using (var intro = new Welcome())
                 using (var bmp = new Bitmap(intro.Width, intro.Height))
+                {
                     intro.DrawToBitmap(bmp, new Rectangle(Point.Empty, bmp.Size));
+                    Preview(intro, "Welcome");
+                }
                 return 0;
             }
             catch (Exception ex)
