@@ -43,16 +43,24 @@ internal static class TestSuite
     {
         Theme.Apply(light);
         string suffix = light ? "-light" : "";
-        var menu = new Launcher(0, false, 0, "", _ => { });
+        string invoked = null;
+        var menu = new Launcher(0, false, 0, "", command => invoked = command);
         var content = (FrameworkElement)menu.Content;
         if (menu.KeyLabel.Text != "Ctrl+Shift+2") throw new Exception("Missing area shortcut.");
         Preview(content, "Menu" + suffix, 388, 0);
+        menu.Area.RaiseEvent(new RoutedEventArgs(System.Windows.Controls.Primitives.ButtonBase.ClickEvent));
+        if (invoked != "area") throw new Exception("Invalid capture action.");
+        if (ci && new System.Windows.Interop.WindowInteropHelper(menu).EnsureHandle() == IntPtr.Zero)
+            throw new Exception("Native launcher creation failed.");
+        menu.Close();
         var expanded = new Launcher(5, true, 2, "Ctrl+Alt+F9", _ => { });
         if (expanded.ClosePins.Visibility != Visibility.Visible || expanded.StartupSwitch.IsChecked != true ||
             expanded.Warning.Visibility != Visibility.Visible) throw new Exception("Missing expanded menu actions.");
         Preview((FrameworkElement)expanded.Content, "Menu-more" + suffix, 388, 0);
+        expanded.Close();
         var welcome = new Welcome(() => { });
         Preview((FrameworkElement)welcome.Content, "Welcome" + suffix, 494, 0);
+        welcome.Close();
     }
 
     // Render synthetic WPF visuals without opening a desktop or touching the system clipboard.

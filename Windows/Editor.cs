@@ -1,5 +1,4 @@
 using System;
-using System.Collections.Generic;
 using System.Linq;
 using System.Windows;
 using System.Windows.Controls;
@@ -61,7 +60,7 @@ internal sealed partial class Editor : Window
         WindowStartupLocation = WindowStartupLocation.Manual;
         Background = Graphite;
         UseLayoutRounding = true;
-        surface = new Surface(this) { Cursor = Cursors.Cross };
+        surface = new Surface(this) { Cursor = Cursors.Cross, Focusable = true, FocusVisualStyle = null };
         root.Children.Add(surface);
         root.Children.Add(chrome);
         Content = root;
@@ -75,13 +74,12 @@ internal sealed partial class Editor : Window
             if (drag == DragMode.None) { EndText(true); ShowActions(); e.Handled = true; }
         };
         root.SizeChanged += (_, _) => LayoutCanvas();
-        SourceInitialized += (_, _) => Desktop.Place(this, screen);
+        Desktop.Place(this, screen);
         Loaded += (_, _) =>
         {
-            Desktop.Place(this, screen);
             LayoutCanvas();
             Activate();
-            Focus();
+            surface.Focus();
         };
         Closed += (_, _) =>
         {
@@ -217,7 +215,7 @@ internal sealed partial class Editor : Window
         e.Handled = true;
         if (outputting || drag != DragMode.None || Scale <= 0) return;
         if (input != null) { EndText(true); return; }
-        Focus();
+        surface.Focus();
         var point = e.GetPosition(surface);
         origin = ImagePoint(point);
         previous = selection;
@@ -233,7 +231,9 @@ internal sealed partial class Editor : Window
         else if (tool == "select")
         {
             if (e.ClickCount == 2 && !string.IsNullOrEmpty(Prefs.DoubleClick)) { Dispatch(Prefs.DoubleClick); return; }
-            drag = DragMode.Move;
+            // A full-image selection has nowhere to move. Let a drag crop it
+            // directly and preserve the original selection on a simple click.
+            drag = selection == extent ? DragMode.New : DragMode.Move;
         }
         else if (tool == "text") { BeginText(origin); return; }
         else if (tool == "number")
@@ -361,7 +361,7 @@ internal sealed partial class Editor : Window
             history.Add(mark);
         }
         chrome.Children.Remove(box);
-        Focus();
+        surface.Focus();
         Refresh();
     }
 

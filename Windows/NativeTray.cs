@@ -199,5 +199,15 @@ internal sealed class NativeTray : IDisposable
         if (Modifiers(0x30032) != 0x4006 || Modifiers(0x4004d) != 0x4001 ||
             Modifiers(0x00070) != 0x4000 || Marshal.SizeOf<IconData>() != (IntPtr.Size == 8 ? 976 : 956))
             throw new InvalidOperationException("Native tray layout or modifier mapping failed.");
+        if (Environment.GetEnvironmentVariable("GITHUB_ACTIONS") != "true") return;
+        // The isolated Windows runner can exercise the real native hook without taking a screenshot.
+        using var tray = new NativeTray(_ => { });
+        if (tray.host.Handle == IntPtr.Zero || !tray.ownsIcon)
+            throw new InvalidOperationException("Missing native window or application icon.");
+        if (tray.Register().Length != 0 || !tray.actions.ContainsValue("area"))
+            throw new InvalidOperationException("Area shortcut did not register on the Windows runner.");
+        tray.Unregister();
+        if (tray.actions.Count != 0 || tray.Register().Length != 0)
+            throw new InvalidOperationException("Re-registering shortcuts failed.");
     }
 }

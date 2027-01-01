@@ -7,6 +7,76 @@
         UseLayoutRounding="True" Foreground="{DynamicResource Ink}" Background="{DynamicResource Surface}"
         PreviewKeyDown="KeyPressed" AutomationProperties.Name="Настройки Snapvik">
     <Window.Resources>
+        <Style TargetType="ComboBox">
+            <Setter Property="HorizontalContentAlignment" Value="Stretch" />
+            <Setter Property="Foreground" Value="{DynamicResource Ink}" />
+            <Setter Property="Height" Value="34" />
+            <Setter Property="MaxDropDownHeight" Value="310" />
+            <Setter Property="ItemContainerStyle">
+                <Setter.Value>
+                    <Style TargetType="ComboBoxItem">
+                        <Setter Property="Foreground" Value="{DynamicResource Ink}" />
+                        <Setter Property="Template">
+                            <Setter.Value>
+                                <ControlTemplate TargetType="ComboBoxItem">
+                                    <Border x:Name="Item" Padding="11,7" CornerRadius="6" Background="Transparent">
+                                        <ContentPresenter />
+                                    </Border>
+                                    <ControlTemplate.Triggers>
+                                        <Trigger Property="IsSelected" Value="True">
+                                            <Setter TargetName="Item" Property="Background" Value="{DynamicResource Soft}" />
+                                            <Setter Property="Foreground" Value="{DynamicResource Accent}" />
+                                        </Trigger>
+                                        <Trigger Property="IsHighlighted" Value="True">
+                                            <Setter TargetName="Item" Property="Background" Value="{DynamicResource TileHover}" />
+                                        </Trigger>
+                                    </ControlTemplate.Triggers>
+                                </ControlTemplate>
+                            </Setter.Value>
+                        </Setter>
+                    </Style>
+                </Setter.Value>
+            </Setter>
+            <Setter Property="Template">
+                <Setter.Value>
+                    <ControlTemplate TargetType="ComboBox">
+                        <Grid>
+                            <Border x:Name="Field" CornerRadius="8" Background="{DynamicResource Surface}"
+                                    BorderBrush="{DynamicResource Stroke}" BorderThickness="1" />
+                            <DockPanel Margin="11,0">
+                                <TextBlock DockPanel.Dock="Right" FontFamily="{StaticResource GlyphFont}" Text="&#xE70D;"
+                                           FontSize="11" Margin="6,0,0,0" VerticalAlignment="Center" />
+                                <TextBlock Text="{Binding SelectionBoxItem, RelativeSource={RelativeSource TemplatedParent}}" VerticalAlignment="Center" TextTrimming="CharacterEllipsis" />
+                            </DockPanel>
+                            <ToggleButton IsChecked="{Binding IsDropDownOpen, RelativeSource={RelativeSource TemplatedParent}, Mode=TwoWay}"
+                                          ClickMode="Press" Focusable="False" Cursor="Hand">
+                                <ToggleButton.Template>
+                                    <ControlTemplate TargetType="ToggleButton"><Border Background="Transparent" /></ControlTemplate>
+                                </ToggleButton.Template>
+                            </ToggleButton>
+                            <Popup x:Name="PART_Popup" Placement="Bottom" AllowsTransparency="True" Focusable="False"
+                                   IsOpen="{TemplateBinding IsDropDownOpen}" VerticalOffset="4">
+                                <Border Background="{DynamicResource Tile}" CornerRadius="10" BorderThickness="1"
+                                        BorderBrush="{DynamicResource Stroke}" MinWidth="{TemplateBinding ActualWidth}"
+                                        MaxHeight="{TemplateBinding MaxDropDownHeight}" Padding="4">
+                                    <ScrollViewer VerticalScrollBarVisibility="Auto" CanContentScroll="True">
+                                        <ItemsPresenter KeyboardNavigation.DirectionalNavigation="Contained" />
+                                    </ScrollViewer>
+                                </Border>
+                            </Popup>
+                        </Grid>
+                        <ControlTemplate.Triggers>
+                            <Trigger Property="IsMouseOver" Value="True">
+                                <Setter TargetName="Field" Property="Background" Value="{DynamicResource TileHover}" />
+                            </Trigger>
+                            <Trigger Property="IsKeyboardFocusWithin" Value="True">
+                                <Setter TargetName="Field" Property="BorderBrush" Value="{DynamicResource Accent}" />
+                            </Trigger>
+                        </ControlTemplate.Triggers>
+                    </ControlTemplate>
+                </Setter.Value>
+            </Setter>
+        </Style>
         <Style x:Key="SideItem" TargetType="ListBoxItem">
             <Setter Property="Margin" Value="0,2" />
             <Setter Property="Cursor" Value="Hand" />
