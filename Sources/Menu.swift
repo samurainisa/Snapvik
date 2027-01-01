@@ -1,0 +1,258 @@
+import AppKit
+import SwiftUI
+import ServiceManagement
+
+enum MenuAction {
+    case capture(CaptureKind), openImage, permission, closePins, quit
+}
+
+@MainActor @Observable
+final class MenuState {
+    var settings = false
+    var access = false
+    var requested = UserDefaults.standard.bool(forKey: "asked")
+    var login = false
+    var approval = false
+    var pinCount = 0
+    var shortcut = Shortcut.commandTwo
+    var shortcutActive = false
+    var message: String?
+    var quick = UserDefaults.standard.bool(forKey: "quick") {
+        didSet { UserDefaults.standard.set(quick, forKey: "quick") }
+    }
+    var delay = 0
+    var perform: ((MenuAction) -> Void)?
+    var changeShortcut: ((Shortcut) -> Void)?
+
+    func refresh() {
+        access = CGPreflightScreenCaptureAccess()
+        let status = SMAppService.mainApp.status
+        login = status == .enabled
+        approval = status == .requiresApproval
+    }
+
+    func setLogin(_ enabled: Bool) {
+        do {
+            if enabled { try SMAppService.mainApp.register() }
+            else { try SMAppService.mainApp.unregister() }
+            message = nil
+        } catch {
+            message = "Проверьте объекты входа в настройках macOS."
+            NSLog("Login item: %@", error.localizedDescription)
+        }
+        refresh()
+    }
+}
+
+private struct TileStyle: ButtonStyle {
+    var primary = false
+    @Environment(\.colorScheme) private var scheme
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+
+    func makeBody(configuration: Configuration) -> some View {
+        Tile(label: configuration.label, pressed: configuration.isPressed, main: primary,
+             dark: scheme == .dark, animate: !reduceMotion)
+    }
+
+    private struct Tile: View {
+        let label: ButtonStyle.Configuration.Label
+        let pressed: Bool
+        let main: Bool
+        let dark: Bool
+        let animate: Bool
+        @State private var hovered = false
+
+        var body: some View {
+            label
+                .foregroundStyle(main ? Color(red: 0.02, green: 0.17, blue: 0.16) : .primary)
+                .background {
+                    let shape = RoundedRectangle(cornerRadius: 13, style: .continuous)
+                    if main {
+                        shape.fill(LinearGradient(colors: [Color(red: 0.53, green: 0.98, blue: 0.84),
+                                                            Color(red: 0.30, green: 0.90, blue: 0.79)],
+                                                  startPoint: .topLeading, endPoint: .bottomTrailing))
+                            .overlay(shape.fill(.white.opacity(hovered ? 0.14 : 0)))
+                    } else {
+                        shape.fill(Color.primary.opacity(hovered ? 0.12 : (dark ? 0.075 : 0.055)))
+                    }
+                    shape.strokeBorder(Color.primary.opacity(0.055))
+                }
+                .contentShape(.rect(cornerRadius: 13))
+                .opacity(pressed ? 0.76 : 1)
+                .onHover { hovered = $0 }
+                .animation(animate ? .easeOut(duration: 0.12) : nil, value: hovered)
+        }
+    }
+}
+
+struct SadovMenu: View {
+    @Bindable var state: MenuState
+    @Environment(\.colorScheme) private var scheme
+    private var accent: Color { scheme == .dark ? Color(red: 0.39, green: 0.95, blue: 0.80) :
+        Color(red: 0, green: 0.40, blue: 0.34) }
+
+    var body: some View {
+        VStack(spacing: 14) {
+            header
+            if state.settings { preferences } else { actions }
+            if let message = state.message {
+                Text(message).font(.callout).foregroundStyle(.secondary)
+                    .frame(maxWidth: .infinity, alignment: .leading).fixedSize(horizontal: false, vertical: true)
+            }
+            if !state.access {
+                Divider()
+                HStack(spacing: 10) {
+                    Image(systemName: "lock.shield").font(.title2).foregroundStyle(accent).accessibilityHidden(true)
+                    VStack(alignment: .leading, spacing: 3) {
+                        Text("Доступ к экрану").fontWeight(.medium)
+                        Text(state.requested ? "Включите Sadov в macOS" : "Нужен для снимков").font(.caption).foregroundStyle(.secondary)
+                    }
+                    Spacer()
+                    Button(state.requested ? "Настройки" : "Разрешить") { state.perform?(.permission) }
+                        .controlSize(.regular)
+                }
+            }
+        }
+        .font(.system(size: 13))
+        .padding(16)
+        .frame(width: 336)
+        .fixedSize(horizontal: false, vertical: true)
+        .tint(accent)
+    }
+
+    private var header: some View {
+        HStack(spacing: 9) {
+            if state.settings {
+                Button { state.settings = false; state.message = nil } label: {
+                    Image(systemName: "chevron.left").font(.system(size: 14, weight: .semibold)).frame(width: 26, height: 28)
+                }.buttonStyle(.plain).accessibilityLabel("Назад").help("Назад")
+                Text("Настройки").font(.system(size: 16, weight: .semibold))
+            } else {
+                Image(nsImage: NSApplication.shared.applicationIconImage)
+                    .resizable().frame(width: 32, height: 32).accessibilityHidden(true)
+                Text("Sadov").font(.system(size: 19, weight: .bold, design: .rounded))
+            }
+            Spacer()
+            if !state.settings {
+                Menu {
+                    ForEach([0, 3, 5, 10], id: \.self) { seconds in
+                        Button {
+                            state.delay = seconds
+                        } label: {
+                            let name = seconds == 0 ? "Без таймера" : "Через \(seconds) с"
+                            if state.delay == seconds { Label(name, systemImage: "checkmark") }
+                            else { Text(name) }
+                        }
+                    }
+                } label: {
+                    HStack(spacing: 3) {
+                        Image(systemName: "timer").font(.system(size: 15))
+                        if state.delay > 0 { Text("\(state.delay) с").monospacedDigit() }
+                    }
+                    .frame(minWidth: 26, minHeight: 28)
+                    .foregroundStyle(state.delay > 0 ? accent : .secondary)
+                }.menuStyle(.borderlessButton).menuIndicator(.hidden).fixedSize()
+                    .accessibilityLabel("Таймер снимка").help("Таймер снимка")
+                Button { state.settings = true; state.message = nil } label: {
+                    Image(systemName: "gearshape").font(.system(size: 16)).frame(width: 28, height: 28)
+                }.buttonStyle(.plain).foregroundStyle(.secondary).accessibilityLabel("Настройки")
+                    .help("Настройки").keyboardShortcut(",", modifiers: .command)
+            } else {
+                Text("v\(Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String ?? "1.0")")
+                    .font(.caption).foregroundStyle(.secondary)
+            }
+        }.frame(height: 32)
+    }
+
+    private var actions: some View {
+        VStack(spacing: 8) {
+            Button { state.perform?(.capture(.area)) } label: {
+                HStack(spacing: 10) {
+                    Image(systemName: "viewfinder").font(.system(size: 20, weight: .medium))
+                    Text("Выбрать область").font(.system(size: 14, weight: .semibold))
+                    Spacer(minLength: 0)
+                    if state.shortcutActive {
+                        HStack(spacing: 3) {
+                            ForEach(state.shortcut.keys, id: \.self) { key in
+                                Text(key).font(.system(size: 12, weight: .semibold))
+                                    .frame(width: 21, height: 22)
+                                    .background(.black.opacity(0.08), in: .rect(cornerRadius: 5))
+                            }
+                        }
+                    }
+                }.padding(.horizontal, 14).frame(height: 52)
+            }.buttonStyle(TileStyle(primary: true))
+            HStack(spacing: 8) {
+                captureButton("Окно", symbol: "macwindow", kind: .window)
+                captureButton("Весь экран", symbol: "display", kind: .display)
+            }
+            HStack {
+                Button { state.perform?(.openImage) } label: {
+                    Label("Открыть файл", systemImage: "photo").padding(.vertical, 6)
+                }.buttonStyle(.plain).foregroundStyle(.secondary).keyboardShortcut("o")
+                Spacer()
+                Toggle("Сразу в буфер", isOn: $state.quick)
+                    .toggleStyle(.switch).controlSize(.small)
+                    .help("Копировать снимок без разметки")
+            }.padding(.horizontal, 3).padding(.top, 4)
+            if state.pinCount > 0 {
+                Button("Закрыть закреплённые снимки (\(state.pinCount))") { state.perform?(.closePins) }
+                    .buttonStyle(.link)
+            }
+        }
+    }
+
+    private func captureButton(_ title: String, symbol: String, kind: CaptureKind) -> some View {
+        Button { state.perform?(.capture(kind)) } label: {
+            HStack(spacing: 7) {
+                Image(systemName: symbol).font(.system(size: 15))
+                Text(title).fontWeight(.medium)
+            }.frame(maxWidth: .infinity, minHeight: 44)
+        }.buttonStyle(TileStyle())
+    }
+
+    private var preferences: some View {
+        VStack(spacing: 13) {
+            HStack {
+                Text("Снимок области")
+                Spacer()
+                Picker("Сочетание клавиш", selection: Binding(get: { state.shortcut }, set: { state.changeShortcut?($0) })) {
+                    ForEach(Shortcut.allCases, id: \.self) { value in
+                        Text(value.keys.joined(separator: " ")).tag(value)
+                    }
+                }.labelsHidden().frame(width: 108)
+            }
+            HStack {
+                Text("Запускать при входе")
+                Spacer()
+                Toggle("Запускать при входе", isOn: Binding(get: { state.login }, set: { state.setLogin($0) }))
+                    .labelsHidden().toggleStyle(.switch).controlSize(.small)
+            }
+            if state.approval {
+                Button("Подтвердить в объектах входа") { SMAppService.openSystemSettingsLoginItems() }
+            }
+            Divider()
+            VStack(spacing: 7) {
+                hint("Копировать", "↩  или  ⌘ C")
+                hint("Сохранить PNG", "⌘ S")
+                hint("Закрепить поверх окон", "⌘ P")
+                hint("Скрыть панель", "Tab")
+                hint("Закрыть редактор", "Esc")
+            }.font(.callout).foregroundStyle(.secondary)
+            Divider()
+            HStack {
+                Link("GitHub", destination: URL(string: "https://github.com/samurainisa/Sadov")!)
+                Spacer()
+                Button("Завершить Sadov") { state.perform?(.quit) }.keyboardShortcut("q")
+            }
+        }
+    }
+
+    private func hint(_ title: String, _ key: String) -> some View {
+        HStack {
+            Text(title)
+            Spacer()
+            Text(key).fontWeight(.medium)
+        }
+    }
+}
