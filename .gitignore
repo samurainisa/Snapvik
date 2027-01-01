@@ -5,3 +5,6 @@ xcuserdata/
 *.zip
 package/
 self-test-error.txt
+Windows/bin/
+Windows/obj/
+Windows/*_wpftmp.csproj

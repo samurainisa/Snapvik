@@ -1,0 +1,91 @@
+<Window x:Class="CaptureApp.Launcher" x:ClassModifier="internal"
+    xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+    xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+    Title="Snapvik" ShowInTaskbar="False" Topmost="True" ResizeMode="NoResize"
+    WindowStyle="None" AllowsTransparency="True" Background="Transparent"
+    SizeToContent="WidthAndHeight" Foreground="{DynamicResource Ink}"
+    FontFamily="{StaticResource TextFont}" FontSize="14" TextOptions.TextFormattingMode="Display"
+    UseLayoutRounding="True" WindowStartupLocation="Manual" PreviewKeyDown="KeyPressed"
+    AutomationProperties.Name="Главное меню Snapvik">
+    <Window.Resources>
+        <Style x:Key="Glyph" TargetType="TextBlock">
+            <Setter Property="FontFamily" Value="{StaticResource GlyphFont}" />
+            <Setter Property="FontSize" Value="17" />
+            <Setter Property="VerticalAlignment" Value="Center" />
+            <Setter Property="Margin" Value="0,1,9,0" />
+        </Style>
+    </Window.Resources>
+    <Border BorderBrush="{DynamicResource Stroke}" BorderThickness="1" CornerRadius="19"
+            Padding="17,15,17,14" Background="{DynamicResource Surface}" Width="388">
+        <StackPanel>
+            <DockPanel Margin="0,0,0,16">
+                <Image Width="35" Height="35" Source="Art/Snapvik.png" RenderOptions.BitmapScalingMode="HighQuality" />
+                <Button x:Name="Exit" Tag="exit" Click="Command" DockPanel.Dock="Right" Width="34" Height="34"
+                        Padding="0" Margin="7,0,0,0" ToolTip="Завершить Snapvik" AutomationProperties.Name="Завершить Snapvik">
+                    <TextBlock Text="&#xE7E8;" Style="{StaticResource Glyph}" Margin="0" FontSize="15" />
+                </Button>
+                <Button x:Name="Timer" Tag="timer" Click="Command" DockPanel.Dock="Right"
+                        Height="34" Padding="10,0" ToolTip="Таймер на 3, 5 или 10 секунд" AutomationProperties.Name="Таймер">
+                    <StackPanel Orientation="Horizontal">
+                        <TextBlock Style="{StaticResource Glyph}" Text="&#xE916;" FontSize="15" Margin="0,1,6,0" />
+                        <TextBlock x:Name="TimerText" FontSize="13" Text="Таймер" />
+                    </StackPanel>
+                </Button>
+                <TextBlock FontSize="20" FontWeight="SemiBold" Margin="8,0,0,0" VerticalAlignment="Center" Text="Snapvik" />
+            </DockPanel>
+            <Button x:Name="Area" Tag="area" Click="Command" Style="{StaticResource Primary}" Height="58"
+                    HorizontalContentAlignment="Stretch" Padding="15,4" AutomationProperties.Name="Выбрать область">
+                <DockPanel>
+                    <TextBlock Style="{StaticResource Glyph}" Text="&#xE7A8;" FontSize="20" Margin="0,0,11,0" />
+                    <Border x:Name="KeyBadge" DockPanel.Dock="Right" VerticalAlignment="Center" CornerRadius="6"
+                            Background="#16000000" Padding="8,5" MaxWidth="148">
+                        <TextBlock x:Name="KeyLabel" FontSize="12" TextTrimming="CharacterEllipsis" />
+                    </Border>
+                    <TextBlock Text="Выбрать область" FontSize="16" VerticalAlignment="Center" />
+                </DockPanel>
+            </Button>
+            <UniformGrid Rows="1" Columns="2" Margin="0,9,0,0">
+                <Button Tag="window" Click="Command" Margin="0,0,4,0" Height="46" AutomationProperties.Name="Окно">
+                    <StackPanel Orientation="Horizontal">
+                        <TextBlock Style="{StaticResource Glyph}" Text="&#xE737;" />
+                        <TextBlock Text="Окно" />
+                    </StackPanel>
+                </Button>
+                <Button Tag="display" Click="Command" Margin="4,0,0,0" Height="46" AutomationProperties.Name="Весь экран">
+                    <StackPanel Orientation="Horizontal">
+                        <TextBlock Style="{StaticResource Glyph}" Text="&#xE7F4;" />
+                        <TextBlock Text="Весь экран" />
+                    </StackPanel>
+                </Button>
+            </UniformGrid>
+            <DockPanel Margin="0,9,0,0">
+                <Button Tag="open" Click="Command" Height="39" Width="173" AutomationProperties.Name="Открыть файл">
+                    <StackPanel Orientation="Horizontal">
+                        <TextBlock Style="{StaticResource Glyph}" Text="&#xEB9F;" />
+                        <TextBlock Text="Открыть файл" />
+                    </StackPanel>
+                </Button>
+                <CheckBox x:Name="Quick" DockPanel.Dock="Right" Style="{StaticResource Switch}" Tag="quick"
+                          Click="Command" AutomationProperties.Name="Сразу в буфер" ToolTip="Копировать снимок без открытия редактора" />
+                <Label Target="{Binding ElementName=Quick}" HorizontalContentAlignment="Right" VerticalAlignment="Center"
+                       FontSize="13" Padding="0,0,7,0" Foreground="{DynamicResource Ink}">Сразу в буфер</Label>
+            </DockPanel>
+            <Button x:Name="ClosePins" Tag="closePins" Click="Command" Margin="0,8,0,0" Visibility="Collapsed" />
+            <Border Height="1" Background="{DynamicResource Stroke}" Margin="2,14,2,11" />
+            <DockPanel>
+                <Button Tag="settings" Click="Command" Background="Transparent" Padding="3,7" AutomationProperties.Name="Настройки">
+                    <StackPanel Orientation="Horizontal">
+                        <TextBlock Style="{StaticResource Glyph}" Text="&#xE713;" />
+                        <TextBlock Text="Настройки" />
+                    </StackPanel>
+                </Button>
+                <CheckBox x:Name="StartupSwitch" DockPanel.Dock="Right" Style="{StaticResource Switch}" Tag="login"
+                          Click="Command" AutomationProperties.Name="Запуск при входе" ToolTip="Запускать при входе в Windows" />
+                <Label Target="{Binding ElementName=StartupSwitch}" HorizontalContentAlignment="Right"
+                       Padding="0,0,7,0" FontSize="13" VerticalAlignment="Center" Foreground="{DynamicResource Ink}">Запуск при входе</Label>
+            </DockPanel>
+            <TextBlock x:Name="Warning" Foreground="{DynamicResource Muted}" TextWrapping="Wrap" FontSize="13"
+                       Margin="4,9,4,1" Visibility="Collapsed" />
+        </StackPanel>
+    </Border>
+</Window>

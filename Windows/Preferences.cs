@@ -1,292 +1,357 @@
 using System;
-using System.Collections.Generic;
-using System.Drawing;
 using System.Linq;
-using System.Windows.Forms;
+using System.Windows;
+using System.Windows.Automation;
+using System.Windows.Controls;
+using System.Windows.Input;
+using System.Windows.Media;
 
-namespace CaptureApp
+namespace CaptureApp;
+
+internal partial class Preferences : Window
 {
-    internal sealed class ActionButton : Button
-    {
-        internal bool Primary;
-        internal ActionButton(string text, Rectangle rect, bool primary, Action click)
-        {
-            Text = text;
-            AccessibleName = text;
-            Bounds = rect;
-            Primary = primary;
-            FlatStyle = FlatStyle.Flat;
-            FlatAppearance.BorderSize = 0;
-            UseVisualStyleBackColor = false;
-            Cursor = Cursors.Hand;
-            Click += (s, e) => click();
-            MouseEnter += (s, e) => Invalidate();
-            MouseLeave += (s, e) => Invalidate();
-        }
+    private static readonly string[] Titles = {
+        "Глобальные сочетания", "Сочетания в редакторе", "Закреплённые снимки", "Действия мыши", "Панель редактора"
+    };
+    private static readonly string[] Descriptions = {
+        "Выберите действие и нажмите сочетание с Ctrl или Alt. Можно использовать F1–F24 и PrtSc.",
+        "Нажмите на сочетание, чтобы изменить его. Крестик рядом отключает сочетание.",
+        "Эти клавиши работают, когда выбран снимок поверх других окон.",
+        "Выберите, что произойдёт при щелчке по значку, выделению или закреплённому снимку.",
+        "Стрелки меняют порядок кнопок. Скрытые инструменты доступны по горячим клавишам."
+    };
 
-        protected override void OnPaint(PaintEventArgs e)
+    private int page;
+    private Command recording;
+    private Button target;
+    private Action refreshTarget;
+    private string filter = "";
+    private StackPanel section;
+    private string groupTitle;
+    private int sectionPage;
+    private bool Searching => filter.Length > 0;
+
+    internal Preferences()
+    {
+        InitializeComponent();
+        Width = Math.Min(Width, SystemParameters.WorkArea.Width);
+        Height = Math.Min(Height, SystemParameters.WorkArea.Height);
+        Navigation.SelectedIndex = 0;
+        Deactivated += (_, _) => EndRecording();
+    }
+
+    private void Navigate(object sender, SelectionChangedEventArgs e)
+    {
+        if (Rows == null || Navigation.SelectedIndex < 0) return;
+        page = Navigation.SelectedIndex;
+        if (Query.Text.Length != 0) Query.Clear();
+        else Populate();
+    }
+
+    private void SearchChanged(object sender, TextChangedEventArgs e)
+    {
+        if (Rows == null) return;
+        filter = Query.Text.Trim();
+        ClearQuery.Visibility = Query.Text.Length > 0 ? Visibility.Visible : Visibility.Collapsed;
+        Placeholder.Visibility = Query.Text.Length > 0 ? Visibility.Collapsed : Visibility.Visible;
+        if (Searching) Navigation.SelectedIndex = -1;
+        if (!Searching && Navigation.SelectedIndex == -1) Navigation.SelectedIndex = page;
+        else Populate();
+    }
+
+    private void ClearSearch(object sender, RoutedEventArgs e)
+    {
+        Query.Clear();
+        Query.Focus();
+    }
+
+    private void Populate(bool preserveScroll = false)
+    {
+        EndRecording();
+        Rows.Children.Clear();
+        Heading.Text = Searching ? "Результаты поиска" : Titles[page];
+        Subtitle.Text = Searching ? "Совпадения во всех разделах настроек" : Descriptions[page];
+        if (!preserveScroll) Scroller.ScrollToTop();
+        if (page == 0 || Searching)
         {
-            var g = e.Graphics;
-            g.Clear(Parent.BackColor);
-            g.SmoothingMode = System.Drawing.Drawing2D.SmoothingMode.AntiAlias;
-            bool hover = ClientRectangle.Contains(PointToClient(Cursor.Position));
-            var color = Primary ? (hover ? Color.FromArgb(141, 252, 224) : ShellTheme.Mint)
-                                : (hover ? Color.FromArgb(62, 66, 75) : ShellTheme.Tile);
-            using (var path = ShellTheme.Rounded(new Rectangle(0, 0, Width - 1, Height - 1), Height * 0.27f))
-            using (var brush = new SolidBrush(color))
-            {
-                g.FillPath(brush, path);
-                if (Focused && ShowFocusCues) g.DrawPath(Pens.White, path);
-            }
-            ShellTheme.Label(g, Text, ClientRectangle, Font, Primary ? Color.FromArgb(10, 40, 35) : Color.White);
+            Shortcuts(0, "Съёмка", "global", 0, 3);
+            Shortcuts(0, "Управление Snapvik", "global", 3, 6);
+        }
+        if (page == 1 || Searching)
+        {
+            Shortcuts(1, "Инструменты", "editor", 0, 11);
+            Shortcuts(1, "Действия", "editor", 11, 11);
+            Shortcuts(1, "Перемещение выделения", "editor", 22, 8);
+        }
+        if (page == 2 || Searching)
+        {
+            Shortcuts(2, "Действия", "pin", 0, 3);
+            Shortcuts(2, "Масштаб", "pin", 3, 3);
+        }
+        if (page == 3 || Searching) MouseRows();
+        if (page == 4 || Searching) ToolbarRows();
+        if (Rows.Children.Count == 0)
+        {
+            Heading.Text = "Ничего не найдено";
+            Subtitle.Text = "Попробуйте другое слово или очистите поиск.";
         }
     }
 
-    internal sealed class Preferences : Form
+    private void BeginSection(int index, string title)
     {
-        private readonly float scale;
-        private readonly Font normal, heading;
-        private readonly Panel content;
-        private readonly Label info, subtitle;
-        private readonly List<ActionButton> tabs = new List<ActionButton>();
-        private readonly string[] pages = { "Основные", "Редактор", "Закреплённые", "Мышь", "Панель" };
-        private readonly string[] descriptions = {
-            "Глобальные команды. Нажмите на сочетание и введите новое.",
-            "Эти команды работают в редакторе, кроме режима ввода текста.",
-            "Команды действуют в активном окне закреплённого снимка.",
-            "Назначьте действия кнопкам мыши. Shift + щелчок по значку открывает меню.",
-            "Скройте лишнее или поменяйте порядок. Горячие клавиши продолжат работать." };
-        private int page;
-        private Command recording;
-        private Button target;
-        private int Px(int n) { return (int)Math.Round(n * scale); }
-        private Rectangle Box(int x, int y, int w, int h) { return new Rectangle(Px(x), Px(y), Px(w), Px(h)); }
+        sectionPage = index;
+        groupTitle = title;
+        section = null;
+    }
 
-        public static void ShowSettings()
+    private bool Matches(params string[] keywords) => !Searching ||
+        keywords.Append(groupTitle).Append(Titles[sectionPage]).Any(s => s.Contains(filter, StringComparison.OrdinalIgnoreCase));
+
+    private static TextBlock Glyph(int code, double size = 16)
+    {
+        var label = new TextBlock { Text = ((char)code).ToString(), FontSize = size, VerticalAlignment = VerticalAlignment.Center };
+        label.SetResourceReference(TextBlock.FontFamilyProperty, "GlyphFont");
+        return label;
+    }
+
+    private static int Symbol(string id) => id switch
+    {
+        "area" => 0xE7A8, "window" => 0xE737, "display" or "fullscreen" => 0xE7F4,
+        "menu" => 0xE700, "open" => 0xE838, "quick" => 0xE77F, "timer" => 0xE916,
+        "settings" => 0xE713, "closePins" => 0xE77A, "select" => 0xE7C2, "pen" => 0xED63,
+        "line" => 0xE743, "arrow" => 0xE8A7, "box" => 0xE922, "highlight" => 0xE7E6,
+        "text" => 0xE8D2, "redact" => 0xED1A, "number" => 0xE8FD, "color" => 0xE790,
+        "width" => 0xEDA8, "undo" => 0xE7A7, "redo" => 0xE7A6, "pin" => 0xE718,
+        "save" => 0xE74E, "copy" => 0xE8C8, "cancel" => 0xE711, "clear" => 0xE74D,
+        "all" => 0xE8B3, "togglebar" => 0xE8A0, "zoomin" => 0xE8A3, "zoomout" => 0xE71F,
+        "zoomreset" => 0xE721, "up" or "fastup" => 0xE70E, "down" or "fastdown" => 0xE70D,
+        "left" or "fastleft" => 0xE76B, "right" or "fastright" => 0xE76C, _ => 0xE765
+    };
+
+    private void Row(string title, int icon, params UIElement[] controls)
+    {
+        if (section == null)
         {
-            using (var dialog = new Preferences()) dialog.ShowDialog();
+            var heading = new TextBlock {
+                Text = Searching ? Titles[sectionPage] + "  ·  " + groupTitle : groupTitle,
+                FontSize = 14, FontWeight = FontWeights.SemiBold, Margin = new Thickness(1, Rows.Children.Count == 0 ? 0 : 14, 0, 7)
+            };
+            Rows.Children.Add(heading);
+            section = new StackPanel();
+            var card = new Border { CornerRadius = new CornerRadius(11), BorderThickness = new Thickness(1), Child = section };
+            card.SetResourceReference(Border.BackgroundProperty, "Tile");
+            card.SetResourceReference(Border.BorderBrushProperty, "Stroke");
+            Rows.Children.Add(card);
         }
-
-        private Preferences()
+        else
         {
-            var area = Screen.FromPoint(Cursor.Position).WorkingArea;
-            scale = Math.Min(ShellTheme.Scale(Cursor.Position), Math.Min(area.Width / 668f, area.Height / 440f));
-            int height = Math.Max(360, Math.Min(590, (int)(area.Height / scale) - 70));
-            AutoScaleMode = AutoScaleMode.None;
-            FormBorderStyle = FormBorderStyle.FixedSingle;
-            MaximizeBox = false;
-            ClientSize = new Size(Px(640), Px(height));
-            StartPosition = FormStartPosition.Manual;
-            Location = ShellTheme.Fit(area, Size, area.X + (area.Width - Width) / 2, area.Y + (area.Height - Height) / 2);
-            Text = Prefs.Brand + "  ·  Управление";
-            Icon = Icon.ExtractAssociatedIcon(Application.ExecutablePath);
-            BackColor = ShellTheme.Graphite;
-            ForeColor = Color.White;
-            normal = ShellTheme.FontAt(14 * scale);
-            heading = ShellTheme.FontAt(21 * scale, true);
-            Font = normal;
-            DoubleBuffered = true;
-            Controls.Add(Caption("Управление", Box(22, 12, 340, 34), heading));
-            int x = 22;
-            int[] widths = { 114, 110, 142, 90, 106 };
-            for (int i = 0; i < pages.Length; i++)
+            var separator = new Border { Height = 1, Margin = new Thickness(42, 0, 12, 0) };
+            separator.SetResourceReference(Border.BackgroundProperty, "Stroke");
+            section.Children.Add(separator);
+        }
+        var row = new DockPanel { MinHeight = 44, Margin = new Thickness(14, 0, 9, 0) };
+        var actions = new StackPanel { Orientation = Orientation.Horizontal, VerticalAlignment = VerticalAlignment.Center };
+        foreach (var control in controls) actions.Children.Add(control);
+        DockPanel.SetDock(actions, Dock.Right);
+        row.Children.Add(actions);
+        var glyph = Glyph(icon);
+        glyph.Width = 28;
+        glyph.SetResourceReference(TextBlock.ForegroundProperty, "Muted");
+        row.Children.Add(glyph);
+        row.Children.Add(new TextBlock {
+            Text = title, VerticalAlignment = VerticalAlignment.Center, TextWrapping = TextWrapping.Wrap, Margin = new Thickness(0, 4, 8, 4)
+        });
+        section.Children.Add(row);
+    }
+
+    private static Button IconButton(int code, string label, Action click)
+    {
+        var button = new Button {
+            Content = Glyph(code, 13), ToolTip = label, Width = 32, Height = 32,
+            Padding = new Thickness(0), Margin = new Thickness(3, 0, 0, 0)
+        };
+        button.SetResourceReference(Control.ForegroundProperty, "Muted");
+        AutomationProperties.SetName(button, label);
+        button.Click += (_, _) => click();
+        return button;
+    }
+
+    private void Shortcuts(int index, string heading, string scope, int start, int count)
+    {
+        BeginSection(index, heading);
+        foreach (var cmd in Prefs.Commands.Where(c => c.Scope == scope).Skip(start).Take(count))
+        {
+            if (!Matches(cmd.Title, Prefs.Label(cmd.Id))) continue;
+            var key = new Button {
+                Width = 162, Height = 32, FontSize = 13, Padding = new Thickness(6, 2, 6, 2),
+                ToolTip = "Назначить сочетание"
+            };
+            Button clear = null, reset = null;
+            void Refresh()
             {
-                int index = i;
-                var tab = new ActionButton(pages[i], Box(x, 58, widths[i], 34), false, () => Switch(index));
-                Controls.Add(tab);
-                tabs.Add(tab);
-                x += widths[i] + 8;
+                string label = Prefs.Label(cmd.Id);
+                key.Content = label == "" ? "Назначить" : label;
+                key.SetResourceReference(Control.BackgroundProperty, "Surface");
+                key.SetResourceReference(Control.BorderBrushProperty, "Stroke");
+                key.SetResourceReference(Control.ForegroundProperty, label == "" ? "Muted" : "Ink");
+                AutomationProperties.SetName(key, cmd.Title + ". " + key.Content);
+                clear.IsEnabled = label != "";
+                reset.IsEnabled = cmd.Default != Prefs.Binding(cmd.Id);
             }
-            subtitle = Caption("", Box(22, 97, 600, 33), normal);
-            subtitle.ForeColor = ShellTheme.Secondary;
-            Controls.Add(subtitle);
-            content = new Panel { Bounds = Box(20, 138, 600, height - 232), BackColor = Color.FromArgb(36, 39, 44), AutoScroll = true };
-            Controls.Add(content);
-            info = Caption("", Box(22, height - 90, 598, 30), normal);
-            info.ForeColor = ShellTheme.Mint;
-            Controls.Add(info);
-            Controls.Add(new ActionButton("Восстановить по умолчанию", Box(20, height - 52, 227, 34), false, ResetAll));
-            Controls.Add(new ActionButton("Готово", Box(509, height - 52, 111, 34), true, Close));
-            Deactivate += (s, e) => StopRecording();
-            Switch(0);
-        }
-
-        private Label Caption(string text, Rectangle bounds, Font font)
-        {
-            return new Label { Text = text, Bounds = bounds, TextAlign = ContentAlignment.MiddleLeft,
-                Font = font, ForeColor = Color.White, AutoEllipsis = true, UseMnemonic = false };
-        }
-
-        private void StopRecording()
-        {
-            if (recording != null && target != null && !target.IsDisposed)
-                target.Text = KeyText(recording.Id);
-            recording = null;
-            target = null;
-            info.Text = "";
-        }
-
-        private void Switch(int index, int scroll = 0)
-        {
-            StopRecording();
-            page = index;
-            for (int i = 0; i < tabs.Count; i++)
+            void Apply(int data)
             {
-                tabs[i].Primary = i == page;
-                tabs[i].Invalidate();
+                EndRecording();
+                string message = Prefs.Assign(cmd, data);
+                if (message != "") Status.Text = message;
+                Refresh();
             }
-            subtitle.Text = descriptions[index];
-            content.SuspendLayout();
-            content.AutoScrollPosition = Point.Empty;
-            while (content.Controls.Count > 0) content.Controls[0].Dispose();
-            if (index == 3) MouseRows();
-            else if (index == 4) ToolRows();
-            else
+            clear = IconButton(0xE711, "Убрать сочетание · " + cmd.Title, () => Apply(0));
+            reset = IconButton(0xE7A7, "Вернуть по умолчанию · " + cmd.Title, () => Apply(cmd.Default));
+            key.Click += (_, _) =>
             {
-                string scope = index == 0 ? "global" : index == 1 ? "editor" : "pin";
-                int y = 6;
-                foreach (Command item in Prefs.Commands.Where(c => c.Scope == scope))
+                bool wasRecording = recording == cmd;
+                EndRecording();
+                if (wasRecording) return;
+                recording = cmd;
+                target = key;
+                refreshTarget = Refresh;
+                key.Content = "Нажмите клавиши…";
+                key.SetResourceReference(Control.BackgroundProperty, "Soft");
+                key.SetResourceReference(Control.BorderBrushProperty, "Accent");
+                key.SetResourceReference(Control.ForegroundProperty, "Accent");
+                Status.Text = "Чтобы отменить запись, нажмите на кнопку ещё раз.";
+            };
+            key.LostKeyboardFocus += (_, _) => { if (target == key) EndRecording(); };
+            Refresh();
+            Row(cmd.Title, Symbol(cmd.Action), key, reset, clear);
+        }
+    }
+
+    private void EndRecording()
+    {
+        refreshTarget?.Invoke();
+        recording = null;
+        target = null;
+        refreshTarget = null;
+        Status.Text = "Изменения сохраняются автоматически";
+    }
+
+    private void KeyPressed(object sender, KeyEventArgs e)
+    {
+        if (recording != null)
+        {
+            e.Handled = true;
+            int data = Prefs.Data(e);
+            if (e.IsRepeat || (data & Prefs.KeyCode) is 16 or 17 or 18 or (>= 160 and <= 165)) return;
+            string message = data == 0 ? "Выберите клавишу без Win." : Prefs.Assign(recording, data);
+            if (message == "") EndRecording();
+            else Status.Text = message;
+        }
+        else if (e.Key == Key.F && Keyboard.Modifiers == ModifierKeys.Control)
+        {
+            Query.Focus();
+            Query.SelectAll();
+            e.Handled = true;
+        }
+        else if (e.Key == Key.Escape && !e.IsRepeat && Keyboard.FocusedElement is not ComboBox { IsDropDownOpen: true })
+        {
+            if (Searching) ClearSearch(sender, e);
+            else Close();
+            e.Handled = true;
+        }
+    }
+
+    private void MouseRows()
+    {
+        BeginSection(3, "Значок в области уведомлений");
+        MouseAction("Левая кнопка", Prefs.TrayActions, Prefs.LeftClick, id => Prefs.LeftClick = id);
+        MouseAction("Правая кнопка", Prefs.TrayActions, Prefs.RightClick, id => Prefs.RightClick = id);
+        BeginSection(3, "Выделенная область");
+        MouseAction("Двойной щелчок", Prefs.SelectionActions, Prefs.DoubleClick, id => Prefs.DoubleClick = id);
+        BeginSection(3, "Закреплённый снимок");
+        MouseAction("Двойной щелчок", Prefs.PinActions, Prefs.PinDoubleClick, id => Prefs.PinDoubleClick = id);
+        MouseAction("Кнопка слева над снимком", Prefs.PinButtons, Prefs.PinLeft, id => Prefs.PinLeft = id);
+        MouseAction("Кнопка справа над снимком", Prefs.PinButtons, Prefs.PinRight, id => Prefs.PinRight = id);
+    }
+
+    private void MouseAction(string title, string[] ids, string value, Action<string> change)
+    {
+        if (!Matches(title, Prefs.Title(value))) return;
+        var choices = new ComboBox {
+            Width = 228, FontSize = 13, ItemsSource = ids.Select(Prefs.Title).ToArray(),
+            SelectedIndex = Array.IndexOf(ids, value), Margin = new Thickness(0, 6, 3, 6)
+        };
+        AutomationProperties.SetName(choices, groupTitle + ". " + title);
+        choices.SelectionChanged += (_, _) => { if (choices.SelectedIndex >= 0) change(ids[choices.SelectedIndex]); };
+        Row(title, 0xE962, choices);
+    }
+
+    private void ToolbarRows()
+    {
+        BeginSection(4, "Кнопки на панели");
+        var order = Prefs.Ordered().ToArray();
+        foreach (string id in order)
+        {
+            string title = Prefs.Title(id);
+            if (!Matches(title)) continue;
+            var toggle = new CheckBox {
+                IsChecked = Prefs.Visible(id), Style = (Style)FindResource("Switch"),
+                Margin = new Thickness(0, 0, 13, 0), ToolTip = "Показывать на панели"
+            };
+            AutomationProperties.SetName(toggle, "Показывать на панели · " + title);
+            toggle.Click += (_, _) => Prefs.SetVisible(id, toggle.IsChecked == true);
+            Button Arrow(int offset)
+            {
+                int next = Array.IndexOf(order, id) + offset;
+                string label = (offset < 0 ? "Выше" : "Ниже") + " · " + title;
+                var arrow = IconButton(offset < 0 ? 0xE70E : 0xE70D, label, () =>
                 {
-                    var c = item;
-                    var row = Row(y);
-                    row.Controls.Add(Caption(c.Title, Box(12, 0, 275, 40), normal));
-                    var key = new ActionButton(KeyText(c.Id), Box(292, 4, 192, 32), false, () => {});
-                    key.AccessibleName = c.Title + ". Назначить сочетание";
-                    key.Click += (s, e) =>
-                    {
-                        bool toggle = recording == c;
-                        StopRecording();
-                        if (toggle) return;
-                        recording = c;
-                        target = key;
-                        key.Text = "Нажмите клавиши…";
-                        info.Text = "Для отмены ещё раз нажмите на кнопку записи.";
-                    };
-                    row.Controls.Add(key);
-                    var clear = new ActionButton("Снять", Box(491, 4, 78, 32), false, () =>
-                    {
-                        StopRecording();
-                        Prefs.Assign(c, Keys.None);
-                        key.Text = KeyText(c.Id);
-                    });
-                    clear.AccessibleName = c.Title + ". Снять сочетание";
-                    row.Controls.Add(clear);
-                    y += 42;
-                }
+                    Prefs.Move(id, offset);
+                    Populate(true);
+                    var movedRow = (DockPanel)section.Children[next * 2];
+                    var buttons = (StackPanel)movedRow.Children[0];
+                    int desired = offset < 0 ? 1 : 2;
+                    var focus = buttons.Children[desired];
+                    if (!focus.IsEnabled) focus = buttons.Children[3 - desired];
+                    focus.Focus();
+                    movedRow.BringIntoView();
+                });
+                arrow.IsEnabled = !Searching && next >= 0 && next < order.Length;
+                return arrow;
             }
-            content.ResumeLayout(true);
-            content.AutoScrollPosition = new Point(0, scroll);
+            Row(title, Symbol(id), toggle, Arrow(-1), Arrow(1));
         }
+    }
 
-        private string KeyText(string id) { return Prefs.Binding(id) == Keys.None ? "Назначить" : Prefs.Label(id); }
+    private void ResetAll(object sender, RoutedEventArgs e)
+    {
+        EndRecording();
+        if (MessageBox.Show(this, "Восстановить исходные сочетания клавиш, действия мыши, видимость и порядок кнопок?",
+                "Сбросить настройки управления?", MessageBoxButton.YesNo, MessageBoxImage.Question, MessageBoxResult.No)
+            != MessageBoxResult.Yes) return;
+        Prefs.Reset();
+        Populate();
+    }
 
-        private Panel Row(int y)
+    private void Finish(object sender, RoutedEventArgs e) => Close();
+
+    internal static void SelfTest()
+    {
+        var window = new Preferences();
+        try
         {
-            var row = new Panel { Bounds = Box(4, y, 574, 40) };
-            content.Controls.Add(row);
-            return row;
-        }
-
-        private void ToolRows()
-        {
-            int y = 6;
-            foreach (string item in Prefs.Ordered())
+            for (int i = 0; i < Titles.Length; i++)
             {
-                string id = item;
-                var row = Row(y);
-                var visible = new CheckBox { Text = Prefs.Title(id), Bounds = Box(12, 0, 385, 40),
-                                             Checked = Prefs.Visible(id), ForeColor = Color.White };
-                visible.CheckedChanged += (s, e) => Prefs.SetVisible(id, visible.Checked);
-                row.Controls.Add(visible);
-                for (int i = 0; i < 2; i++)
-                {
-                    int offset = i == 0 ? -1 : 1;
-                    var change = new ActionButton(i == 0 ? "Выше" : "Ниже", Box(403 + 85 * i, 4, 80, 32), false, () =>
-                    {
-                        int scroll = -content.AutoScrollPosition.Y;
-                        Prefs.Move(id, offset);
-                        Switch(page, scroll);
-                    });
-                    change.AccessibleName = Prefs.Title(id) + " · " + change.Text;
-                    row.Controls.Add(change);
-                }
-                y += 42;
+                window.Navigation.SelectedIndex = i;
+                if (window.Rows.Children.Count == 0 || window.Heading.Text != Titles[i])
+                    throw new Exception("Missing preferences page " + i);
+                TestSuite.Preview((FrameworkElement)window.Content, "Preferences-" + i, 920, 640);
             }
+            window.Query.Text = "Копировать";
+            if (window.Rows.Children.Count < 4) throw new Exception("Settings search");
+            window.Query.Clear();
+            if (window.Navigation.SelectedIndex != 4) throw new Exception("Settings navigation");
         }
-
-        private void MouseRows()
-        {
-            var tray = Prefs.Globals.Concat(new [] { "tray" }).ToArray();
-            AddMouse(8, "Значок в трее · левая кнопка", tray, Prefs.LeftClick, id => Prefs.LeftClick = id);
-            AddMouse(58, "Значок в трее · правая кнопка", tray, Prefs.RightClick, id => Prefs.RightClick = id);
-            AddMouse(108, "Двойной щелчок по выделению", new [] { "copy", "save", "pin", "" },
-                Prefs.DoubleClick, id => Prefs.DoubleClick = id);
-            AddMouse(158, "Двойной щелчок по снимку", new [] { "zoomreset", "copy", "save", "cancel", "" },
-                Prefs.PinDoubleClick, id => Prefs.PinDoubleClick = id);
-            var buttons = new [] { "copy", "save", "cancel", "zoomreset", "zoomin", "zoomout", "" };
-            AddMouse(208, "Левая кнопка над снимком", buttons, Prefs.PinLeft, id => Prefs.PinLeft = id);
-            AddMouse(258, "Правая кнопка над снимком", buttons, Prefs.PinRight, id => Prefs.PinRight = id);
-        }
-
-        private void AddMouse(int y, string title, string[] ids, string value, Action<string> change)
-        {
-            var row = Row(y);
-            row.Controls.Add(Caption(title, Box(12, 0, 300, 40), normal));
-            var list = new ComboBox { Bounds = Box(310, 8, 253, 30), DropDownStyle = ComboBoxStyle.DropDownList,
-                FlatStyle = FlatStyle.Flat, BackColor = ShellTheme.Tile, ForeColor = Color.White, AccessibleName = title };
-            foreach (string id in ids) list.Items.Add(Prefs.Title(id.StartsWith("zoom") ? "pin." + id : id));
-            list.SelectedIndex = Math.Max(0, Array.IndexOf(ids, value));
-            list.SelectedIndexChanged += (s, e) => { if (list.SelectedIndex >= 0) change(ids[list.SelectedIndex]); };
-            row.Controls.Add(list);
-        }
-
-        protected override bool ProcessCmdKey(ref Message msg, Keys keyData)
-        {
-            if (recording != null)
-            {
-                var key = keyData & Keys.KeyCode;
-                if (key == Keys.ControlKey || key == Keys.Menu || key == Keys.ShiftKey) return true;
-                string result = Prefs.Assign(recording, keyData);
-                if (result.Length == 0) StopRecording();
-                else info.Text = result;
-                return true;
-            }
-            if (keyData == Keys.Escape) { Close(); return true; }
-            return base.ProcessCmdKey(ref msg, keyData);
-        }
-
-        private void ResetAll()
-        {
-            StopRecording();
-            if (MessageBox.Show(this, "Восстановить сочетания, действия мыши и порядок кнопок?", Prefs.Brand,
-                MessageBoxButtons.YesNo, MessageBoxIcon.Question, MessageBoxDefaultButton.Button2) == DialogResult.Yes)
-            {
-                Prefs.Reset();
-                Switch(page);
-            }
-        }
-
-        protected override void Dispose(bool disposing)
-        {
-            base.Dispose(disposing);
-            if (disposing) { normal?.Dispose(); heading?.Dispose(); }
-        }
-
-        internal static void SelfTest()
-        {
-            using (var p = new Preferences())
-            {
-                for (int i = 0; i < p.pages.Length; i++)
-                {
-                    p.Switch(i);
-                    TestSuite.Preview(p, "Preferences-" + i);
-                    if (p.content.Controls.Count == 0) throw new Exception("Empty controls page");
-                    foreach (Control row in p.content.Controls)
-                        foreach (Control child in row.Controls)
-                            if (child.Right > row.Width || child.Bottom > row.Height)
-                                throw new Exception("Overflow in " + p.pages[i]);
-                }
-            }
-        }
+        finally { window.Close(); }
     }
 }

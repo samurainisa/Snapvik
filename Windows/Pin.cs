@@ -1,276 +1,258 @@
 using System;
-using System.Drawing;
-using System.Drawing.Drawing2D;
-using System.Windows.Forms;
+using System.Windows;
+using System.Windows.Automation;
+using System.Windows.Controls;
+using System.Windows.Input;
+using System.Windows.Media;
+using System.Windows.Media.Imaging;
+using Point = System.Drawing.Point;
+using Rectangle = System.Drawing.Rectangle;
+using Size = System.Drawing.Size;
 
-namespace CaptureApp
+namespace CaptureApp;
+
+/// The preview changes size independently of the original full-resolution bitmap.
+internal sealed class Pin : Window
 {
-    /// A pin owns its independent full-resolution bitmap. Zoom changes only the preview.
-    internal sealed class Pin : Form
+    private readonly BitmapSource image;
+    private readonly Func<string, BitmapSource, bool> output;
+    private readonly Image preview;
+    private readonly Grid surface;
+    private readonly Border overlay;
+    private readonly StackPanel buttons;
+    private double zoom = 1;
+
+    internal Pin(BitmapSource image, int count, Func<string, BitmapSource, bool> output)
     {
-        private readonly Bitmap image;
-        private readonly Func<string, Bitmap, bool> output;
-        private readonly ContextMenuStrip commands = new ContextMenuStrip();
-        private readonly ToolTip hint = new ToolTip { InitialDelay = 300 };
-        private string[] buttons = new string[0];
-        private static string Glyph(string id)
-        {
-            switch (id)
-            {
-                case "copy": return "\uE8C8";
-                case "save": return "\uE74E";
-                case "cancel": return "\uE711";
-                case "zoomreset": return "\uE9A6";
-                case "zoomin": return "\uE8A3";
-                case "zoomout": return "\uE71F";
-                default: return "";
-            }
-        }
+        ArgumentNullException.ThrowIfNull(image);
+        this.image = Isolate(image);
+        this.output = output ?? throw new ArgumentNullException(nameof(output));
+        Title = Prefs.Brand + " · Закреплённый снимок";
+        AutomationProperties.SetName(this, Title);
+        ShowActivated = false;
+        WindowStyle = WindowStyle.None;
+        ResizeMode = ResizeMode.NoResize;
+        AllowsTransparency = true;
+        Background = Brushes.Transparent;
+        ShowInTaskbar = false;
+        Topmost = true;
+        UseLayoutRounding = true;
+        SnapsToDevicePixels = true;
 
-        internal void RefreshButtons()
+        surface = new Grid { Background = new SolidColorBrush(Color.FromRgb(25, 28, 32)) };
+        surface.SizeChanged += (_, e) =>
         {
-            buttons = Array.FindAll(new [] { Prefs.PinLeft, Prefs.PinRight }, id => Glyph(id).Length > 0);
-            hot = -1;
-            hint.RemoveAll();
-            Cursor = Cursors.Default;
-            Invalidate();
-        }
-        private Point downPoint, downOrigin;
-        private bool moving, hover;
-        private int hot = -1;
-        private float dpi;
-        private double zoom = 1;
-        private int Px(int units) => (int)Math.Round(units * dpi);
+            surface.Clip = new RectangleGeometry(new Rect(e.NewSize), 10, 10);
+        };
+        preview = new Image { Source = this.image, Stretch = Stretch.Uniform };
+        surface.Children.Add(preview);
+        surface.Children.Add(new Border
+        {
+            BorderThickness = new Thickness(1),
+            BorderBrush = new SolidColorBrush(Color.FromArgb(86, 255, 255, 255)),
+            CornerRadius = new CornerRadius(10), IsHitTestVisible = false
+        });
+        buttons = new StackPanel { Orientation = Orientation.Horizontal };
+        overlay = new Border
+        {
+            Child = buttons, Padding = new Thickness(3),
+            CornerRadius = new CornerRadius(12), Margin = new Thickness(6),
+            HorizontalAlignment = HorizontalAlignment.Right, VerticalAlignment = VerticalAlignment.Top,
+            Visibility = Visibility.Collapsed
+        };
+        overlay.SetResourceReference(Border.BackgroundProperty, "Surface");
+        overlay.SetResourceReference(Border.BorderBrushProperty, "Stroke");
+        overlay.BorderThickness = new Thickness(1);
+        surface.Children.Add(overlay);
+        Content = surface;
 
-        internal Pin(Bitmap image, int count, Func<string, Bitmap, bool> output)
+        var menu = new ContextMenu();
+        foreach (var id in new [] { "copy", "save", "zoomin", "zoomout", "zoomreset", "cancel" })
         {
-            this.image = image;
-            this.output = output;
-            Text = Prefs.Brand + " · Закреплённый снимок";
-            AccessibleName = Text;
-            AutoScaleMode = AutoScaleMode.None;
-            DoubleBuffered = true;
-            FormBorderStyle = FormBorderStyle.None;
-            StartPosition = FormStartPosition.Manual;
-            TopMost = true;
-            ShowInTaskbar = false;
-            BackColor = ShellTheme.Graphite;
-            dpi = ShellTheme.Scale(Cursor.Position);
-            var area = Screen.FromPoint(Cursor.Position).WorkingArea;
-            var size = Fit(image.Size, area.Size, dpi, ref zoom, 0.62);
-            int pad = Px(16 + count % 7 * 18);
-            Bounds = new Rectangle(ShellTheme.Fit(area, size, area.Right - size.Width - pad,
-                                                area.Top + pad), size);
-            commands.Opening += (s, e) =>
+            var entry = new MenuItem { Header = Prefs.Title("pin." + id), Tag = id };
+            entry.Click += (_, _) => Execute(id);
+            menu.Items.Add(entry);
+        }
+        menu.Opened += (_, _) =>
+        {
+            foreach (MenuItem item in menu.Items)
+                item.InputGestureText = Prefs.Label("pin." + item.Tag);
+        };
+        ContextMenu = menu;
+        MouseEnter += (_, _) => UpdateOverlay();
+        MouseLeave += (_, _) => UpdateOverlay();
+        MouseLeftButtonDown += StartDrag;
+        PreviewMouseWheel += (_, e) =>
+        {
+            e.Handled = true;
+            Zoom(zoom * Math.Pow(1.13, e.Delta / 120d), Desktop.Cursor);
+        };
+        PreviewKeyDown += (_, e) =>
+        {
+            var action = Prefs.Match(e, "pin");
+            if (string.IsNullOrEmpty(action)) return;
+            e.Handled = true;
+            Execute(action);
+        };
+        RefreshButtons();
+
+        var cursor = Desktop.Cursor;
+        var area = Desktop.Monitor(cursor, true);
+        double scale = Desktop.Scale(cursor);
+        var size = Fit(SourceSize, area.Size, scale, ref zoom, 0.62);
+        int pad = (int)Math.Round((16 + (count % 7) * 18) * scale);
+        var start = Desktop.Fit(area, size, area.Right - size.Width - pad, area.Top + pad);
+        Place(new Rectangle(start, size));
+    }
+
+    // A CroppedBitmap references its entire source. Keep just the selected pixels while a pin is open.
+    private static BitmapSource Isolate(BitmapSource image)
+    {
+        BitmapSource original = image;
+        while (original is CroppedBitmap crop) original = crop.Source;
+        if (image.PixelWidth == original.PixelWidth && image.PixelHeight == original.PixelHeight) return image;
+        var copy = new WriteableBitmap(image);
+        copy.Freeze();
+        return copy;
+    }
+
+    private Size SourceSize => new(image.PixelWidth, image.PixelHeight);
+
+    private void Place(Rectangle target)
+    {
+        RenderOptions.SetBitmapScalingMode(preview, zoom >= 2 ? BitmapScalingMode.NearestNeighbor : BitmapScalingMode.HighQuality);
+        Desktop.Place(this, target);
+    }
+
+    private static Point Center(Rectangle r) => new(r.X + r.Width / 2, r.Y + r.Height / 2);
+
+    private static string Glyph(string id) => id switch
+    {
+        "copy" => "\uE8C8", "save" => "\uE74E", "cancel" => "\uE711",
+        "zoomreset" => "\uE9A6", "zoomin" => "\uE8A3", "zoomout" => "\uE71F",
+        _ => ""
+    };
+
+    internal void RefreshButtons()
+    {
+        buttons.Children.Clear();
+        foreach (var id in new [] { Prefs.PinLeft, Prefs.PinRight })
+        {
+            string glyph = Glyph(id);
+            if (glyph.Length == 0) continue;
+            var symbol = new TextBlock
             {
-                foreach (ToolStripMenuItem item in commands.Items)
-                    item.ShortcutKeyDisplayString = Prefs.Label("pin." + item.Name);
+                Text = glyph, FontSize = 14, HorizontalAlignment = HorizontalAlignment.Center,
+                VerticalAlignment = VerticalAlignment.Center
             };
-            foreach (var id in new [] { "copy", "save", "zoomin", "zoomout", "zoomreset", "cancel" })
+            symbol.SetResourceReference(TextBlock.FontFamilyProperty, "GlyphFont");
+            string title = Prefs.Title("pin." + id);
+            string label = Prefs.Label("pin." + id);
+            var button = new Button
             {
-                var item = new ToolStripMenuItem(Prefs.Title("pin." + id)) { Name = id };
-                item.Click += (s, e) => InvokeAction(id);
-                commands.Items.Add(item);
-            }
-            ContextMenuStrip = commands;
-            RefreshButtons();
+                Content = symbol, Padding = new Thickness(0), Margin = new Thickness(1, 0, 1, 0),
+                Width = 30, Height = 30, ToolTip = label.Length > 0 ? title + "   " + label : title,
+                Cursor = Cursors.Hand
+            };
+            AutomationProperties.SetName(button, title);
+            button.MouseEnter += (_, _) => button.SetResourceReference(ForegroundProperty, "Accent");
+            button.MouseLeave += (_, _) => button.ClearValue(ForegroundProperty);
+            button.Click += (_, _) => Execute(id);
+            buttons.Children.Add(button);
         }
+        UpdateOverlay();
+    }
 
-        protected override CreateParams CreateParams
+    private void UpdateOverlay() => overlay.Visibility = IsMouseOver && buttons.Children.Count > 0
+        ? Visibility.Visible : Visibility.Collapsed;
+
+    private void StartDrag(object sender, MouseButtonEventArgs e)
+    {
+        if (overlay.IsMouseOver) return;
+        e.Handled = true;
+        Activate();
+        if (e.ClickCount == 2 && !string.IsNullOrEmpty(Prefs.PinDoubleClick))
         {
-            get { var p = base.CreateParams; p.ClassStyle |= 0x20000; p.ExStyle |= 0x80; return p; }
+            Execute(Prefs.PinDoubleClick);
+            return;
         }
+        if (Mouse.LeftButton != MouseButtonState.Pressed) return;
+        overlay.Visibility = Visibility.Collapsed;
+        DragMove();
+        if (IsVisible) { RefitDisplays(); UpdateOverlay(); }
+    }
 
-        protected override bool ShowWithoutActivation => true;
-
-        // Extreme aspect ratios get letterboxing rather than stretched pixels.
-        private static Size Fit(Size source, Size area, float scale, ref double factor, double fraction = 1)
+    private void Execute(string id)
+    {
+        switch (id)
         {
-            double max = Math.Min((double)area.Width / source.Width, (double)area.Height / source.Height) * fraction;
-            double min = Math.Min(112.0 * scale / source.Width, 58.0 * scale / source.Height);
-            factor = Math.Min(max, Math.Max(min, factor));
-            return new Size(Math.Min(area.Width, (int)Math.Round(Math.Max(112 * scale, source.Width * factor))),
-                            Math.Min(area.Height, (int)Math.Round(Math.Max(52 * scale, source.Height * factor))));
+            case "save":
+            case "copy": output(id, image); break;
+            case "zoomin": Zoom(zoom * 1.2, Center(Desktop.Bounds(this))); break;
+            case "zoomout": Zoom(zoom / 1.2, Center(Desktop.Bounds(this))); break;
+            case "zoomreset": Zoom(1, Center(Desktop.Bounds(this))); break;
+            case "cancel": Close(); break;
         }
+    }
 
-        internal static void SelfTest()
+    // Constrain the preview, not the source. Panoramas and thin strips are letterboxed.
+    private static Size Fit(Size source, Size area, double scale, ref double factor, double portion = 1)
+    {
+        double max = Math.Min((double)area.Width / source.Width, (double)area.Height / source.Height) * portion;
+        double min = Math.Min(112 * scale / source.Width, 58 * scale / source.Height);
+        factor = Math.Min(max, Math.Max(min, factor));
+        return new Size(Math.Min(area.Width, (int)Math.Round(Math.Max(112 * scale, source.Width * factor))),
+                        Math.Min(area.Height, (int)Math.Round(Math.Max(52 * scale, source.Height * factor))));
+    }
+
+    internal void RefitDisplays()
+    {
+        var old = Desktop.Bounds(this);
+        if (old.IsEmpty) return;
+        Point center = Center(old);
+        var area = Desktop.Monitor(center, true);
+        var size = Fit(SourceSize, area.Size, Desktop.Scale(center), ref zoom);
+        Place(new Rectangle(Desktop.Fit(area, size, old.Left, old.Top), size));
+    }
+
+    private void Zoom(double factor, Point pivot)
+    {
+        var old = Desktop.Bounds(this);
+        if (old.Width <= 0 || old.Height <= 0) return;
+        var area = Desktop.Monitor(pivot, true);
+        zoom = factor;
+        var size = Fit(SourceSize, area.Size, Desktop.Scale(pivot), ref zoom);
+        // Keep the source pixel beneath the pointer fixed, unless a screen edge prevents it.
+        int x = pivot.X - (int)Math.Round((double)(pivot.X - old.X) * size.Width / old.Width);
+        int y = pivot.Y - (int)Math.Round((double)(pivot.Y - old.Y) * size.Height / old.Height);
+        Place(new Rectangle(Desktop.Fit(area, size, x, y), size));
+    }
+
+    internal static void SelfTest()
+    {
+        var area = new Size(1920, 1080);
+        foreach (var source in new [] { new Size(1, 1), new Size(6000, 20), new Size(20, 6000), new Size(4096, 2160) })
         {
-            var area = new Size(1920, 1080);
-            foreach (var source in new [] { new Size(1, 1), new Size(6000, 20), new Size(20, 6000), new Size(4096, 2160) })
-            {
-                double factor = 1;
-                Size fit = Fit(source, area, 1.5f, ref factor, 0.62);
-                if (fit.Width > area.Width || fit.Height > area.Height || fit.Width < 168 || fit.Height < 78 ||
-                    source.Width * factor > fit.Width + 1 || source.Height * factor > fit.Height + 1)
-                    throw new Exception("Invalid pinned preview bounds.");
-            }
-            var sample = new Bitmap(400, 200);
-            using (var g = Graphics.FromImage(sample)) g.Clear(Color.Turquoise);
-            using (var pin = new Pin(sample, 0, (id, shot) => true))
-            using (var bitmap = new Bitmap(pin.Width, pin.Height))
-            {
-                pin.DrawToBitmap(bitmap, pin.ClientRectangle);
-                if (bitmap.GetPixel(pin.Width / 2, pin.Height / 2).G < 150)
-                    throw new Exception("Pinned bitmap was not rendered.");
-            }
+            double factor = 1;
+            var fit = Fit(source, area, 1.5, ref factor, 0.62);
+            if (fit.Width > area.Width || fit.Height > area.Height || fit.Width < 168 || fit.Height < 78 ||
+                source.Width * factor > fit.Width + 1 || source.Height * factor > fit.Height + 1)
+                throw new InvalidOperationException("Invalid pin preview size.");
         }
 
-        internal void KeepVisible()
+        var sample = BitmapSource.Create(4, 2, 96, 96, PixelFormats.Bgr32, null, new byte[32], 16);
+        sample.Freeze();
+        var crop = Isolate(new CroppedBitmap(sample, new Int32Rect(1, 0, 2, 1)));
+        if (!crop.IsFrozen || crop is CroppedBitmap || crop.PixelWidth != 2 || crop.PixelHeight != 1)
+            throw new InvalidOperationException("Pin retained the full source image.");
+        bool copied = false;
+        var window = new Pin(sample, 0, (id, image) => copied = id == "copy" && ReferenceEquals(image, sample));
+        try
         {
-            var area = Screen.FromRectangle(Bounds).WorkingArea;
-            dpi = ShellTheme.Scale(area.Location);
-            var size = Fit(image.Size, area.Size, dpi, ref zoom);
-            Bounds = new Rectangle(ShellTheme.Fit(area, size, Left, Top), size);
-            Invalidate();
+            window.Execute("copy");
+            if (!copied || window.buttons.Children.Count != 2 || window.ContextMenu.Items.Count != 6)
+                throw new InvalidOperationException("Invalid pin commands.");
         }
-
-        private void Zoom(double factor, Point pivot)
-        {
-            var area = Screen.FromRectangle(Bounds).WorkingArea;
-            dpi = ShellTheme.Scale(area.Location);
-            zoom = factor;
-            var size = Fit(image.Size, area.Size, dpi, ref zoom);
-            int x = Left + pivot.X - (int)Math.Round((double)pivot.X * size.Width / Width);
-            int y = Top + pivot.Y - (int)Math.Round((double)pivot.Y * size.Height / Height);
-            Bounds = new Rectangle(ShellTheme.Fit(area, size, x, y), size);
-            Invalidate();
-        }
-
-        private void InvokeAction(string id)
-        {
-            var center = new Point(Width / 2, Height / 2);
-            switch (id)
-            {
-                case "copy":
-                case "save": output(id, image); break;
-                case "zoomin": Zoom(zoom * 1.2, center); break;
-                case "zoomout": Zoom(zoom / 1.2, center); break;
-                case "zoomreset": Zoom(1, center); break;
-                case "cancel": Close(); break;
-            }
-        }
-
-        protected override bool ProcessCmdKey(ref Message msg, Keys keys)
-        {
-            string id = Prefs.Match(keys, "pin");
-            if (string.IsNullOrEmpty(id)) return base.ProcessCmdKey(ref msg, keys);
-            InvokeAction(id);
-            return true;
-        }
-
-        protected override void OnResize(EventArgs e)
-        {
-            base.OnResize(e);
-            if (ClientSize.Width < 1 || ClientSize.Height < 1 || dpi <= 0) return;
-            using (var path = ShellTheme.Rounded(ClientRectangle, Px(8))) Region = new Region(path);
-            Invalidate();
-        }
-
-        private Rectangle Tools => new Rectangle(Width - Px(6 + buttons.Length * 31), Px(6),
-                                                    Px(buttons.Length * 31), Px(31));
-
-        private int Hit(Point p)
-        {
-            if (!hover || buttons.Length == 0 || !Tools.Contains(p)) return -1;
-            return Math.Min(buttons.Length - 1, (p.X - Tools.Left) * buttons.Length / Tools.Width);
-        }
-
-        protected override void OnMouseEnter(EventArgs e) { hover = true; Invalidate(); }
-        protected override void OnMouseLeave(EventArgs e)
-        {
-            hover = false;
-            hot = -1;
-            hint.RemoveAll();
-            Invalidate();
-        }
-
-        protected override void OnMouseDown(MouseEventArgs e)
-        {
-            if (e.Button != MouseButtons.Left) return;
-            Activate();
-            int target = Hit(e.Location);
-            if (target >= 0) { InvokeAction(buttons[target]); return; }
-            if (e.Clicks >= 2 && !string.IsNullOrEmpty(Prefs.PinDoubleClick))
-            {
-                InvokeAction(Prefs.PinDoubleClick);
-                return;
-            }
-            downOrigin = Location;
-            downPoint = Cursor.Position;
-            moving = true;
-            Capture = true;
-        }
-
-        protected override void OnMouseMove(MouseEventArgs e)
-        {
-            if (moving)
-            {
-                var p = Cursor.Position;
-                Location = new Point(downOrigin.X + p.X - downPoint.X, downOrigin.Y + p.Y - downPoint.Y);
-                return;
-            }
-            int next = Hit(e.Location);
-            if (next == hot) return;
-            hot = next;
-            Cursor = hot >= 0 ? Cursors.Hand : Cursors.Default;
-            hint.RemoveAll();
-            if (hot >= 0)
-            {
-                var command = "pin." + buttons[hot];
-                hint.SetToolTip(this, Prefs.Title(command) + "   " + Prefs.Label(command));
-            }
-            Invalidate();
-        }
-
-        protected override void OnMouseCaptureChanged(EventArgs e)
-        {
-            if (moving && !Capture) { moving = false; KeepVisible(); }
-            base.OnMouseCaptureChanged(e);
-        }
-
-        protected override void OnMouseUp(MouseEventArgs e)
-        {
-            if (!moving) return;
-            moving = false;
-            Capture = false;
-            KeepVisible();
-        }
-
-        protected override void OnMouseWheel(MouseEventArgs e)
-        {
-            Zoom(zoom * Math.Pow(1.13, e.Delta / 120.0), e.Location);
-        }
-
-        protected override void OnPaint(PaintEventArgs e)
-        {
-            var g = e.Graphics;
-            g.InterpolationMode = zoom > 2 ? InterpolationMode.NearestNeighbor : InterpolationMode.HighQualityBicubic;
-            g.PixelOffsetMode = PixelOffsetMode.Half;
-            int w = Math.Max(1, (int)Math.Round(image.Width * zoom));
-            int h = Math.Max(1, (int)Math.Round(image.Height * zoom));
-            g.DrawImage(image, new Rectangle((Width - w) / 2, (Height - h) / 2, w, h),
-                        new Rectangle(Point.Empty, image.Size), GraphicsUnit.Pixel);
-            g.SmoothingMode = SmoothingMode.AntiAlias;
-            using (var outline = ShellTheme.Rounded(Rectangle.Inflate(ClientRectangle, -1, -1), Px(8)))
-            using (var pen = new Pen(Color.FromArgb(95, Color.White)))
-                g.DrawPath(pen, outline);
-            if (!hover || moving || buttons.Length == 0) return;
-            var bar = Tools;
-            using (var shape = ShellTheme.Rounded(bar, Px(10)))
-            using (var brush = new SolidBrush(Color.FromArgb(235, ShellTheme.Graphite))) g.FillPath(brush, shape);
-            using (var font = new Font("Segoe MDL2 Assets", Px(14), FontStyle.Regular, GraphicsUnit.Pixel))
-                for (int i = 0; i < buttons.Length; i++)
-                {
-                    var r = new Rectangle(bar.Left + bar.Width * i / buttons.Length, bar.Top,
-                                          bar.Width / buttons.Length, bar.Height);
-                    ShellTheme.Label(g, Glyph(buttons[i]), r, font, hot == i ? ShellTheme.Mint : Color.White);
-                }
-        }
-
-        protected override void Dispose(bool disposing)
-        {
-            if (disposing) { commands.Dispose(); hint.Dispose(); image.Dispose(); }
-            base.Dispose(disposing);
-        }
+        finally { window.Close(); }
     }
 }

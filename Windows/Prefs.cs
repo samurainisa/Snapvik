@@ -1,290 +1,312 @@
 using System;
 using System.Collections.Generic;
-using System.Drawing;
+using System.Globalization;
 using System.IO;
 using System.Linq;
-using System.Windows.Forms;
+using System.Windows;
+using System.Windows.Input;
+using System.Windows.Media;
 
-namespace CaptureApp
+namespace CaptureApp;
+
+internal sealed record Command(string Id, string Title, int Default, string Scope, string Action);
+
+internal static class Prefs
 {
-    internal sealed class Command
+    internal const string Brand = "Snapvik";
+
+    // Profiles created by 1.1 store Win32 virtual keys with modifier bits above the low word.
+    // These are also used by the hotkey registrar. They are NOT WPF's Key/ModifierKeys values.
+    internal const int KeyCode = 0xffff, Shift = 0x10000, Control = 0x20000, Alt = 0x40000;
+    internal static readonly string[] Globals =
+        { "area", "window", "display", "menu", "open", "quick", "timer", "settings", "closePins" };
+    internal static readonly string[] Tools =
+        { "select", "pen", "line", "arrow", "box", "highlight", "text", "redact", "number", "color", "width",
+          "undo", "redo", "pin", "save", "copy", "cancel" };
+    internal static readonly string[] TrayActions = Globals.Append("tray").ToArray();
+    internal static readonly string[] SelectionActions = { "copy", "save", "pin", "" };
+    internal static readonly string[] PinActions = { "zoomreset", "copy", "save", "cancel", "" };
+    internal static readonly string[] PinButtons = { "copy", "save", "cancel", "zoomreset", "zoomin", "zoomout", "" };
+    internal static readonly List<Command> Commands = new();
+    private static readonly Dictionary<string, string> values = new();
+    private static readonly Dictionary<string, int> keys = new();
+    private static readonly string path = Path.Combine(
+        Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "Sadovikov", "Capture", "preferences.ini");
+    private static readonly bool testMode = Environment.GetCommandLineArgs().Contains("--self-test");
+    private static bool warned;
+
+    static Prefs()
     {
-        internal readonly string Id, Title, Scope, Action;
-        internal readonly Keys Default;
-        internal Command(string id, string title, Keys key, string scope, string action)
+        Add("area", "Снимок области", Key.D2, "global", Control | Shift);
+        Add("window", "Снимок окна", Key.None, "global");
+        Add("display", "Весь экран", Key.None, "global");
+        Add("menu", "Открыть меню", Key.None, "global");
+        Add("open", "Открыть файл", Key.None, "global");
+        Add("quick", "Сразу в буфер", Key.None, "global");
+        Add("timer", "Сменить таймер", Key.None, "global");
+        Add("settings", "Настройки", Key.None, "global");
+        Add("closePins", "Закрыть все закреплённые", Key.None, "global");
+
+        Add("select", "Выделение", Key.V);
+        Add("pen", "Карандаш", Key.P);
+        Add("line", "Линия", Key.L);
+        Add("arrow", "Стрелка", Key.A);
+        Add("box", "Прямоугольник", Key.R);
+        Add("highlight", "Маркер", Key.H);
+        Add("text", "Текст", Key.T);
+        Add("redact", "Скрыть данные", Key.X);
+        Add("number", "Номер", Key.N);
+        Add("color", "Цвет", Key.None);
+        Add("width", "Толщина линии", Key.None);
+        Add("undo", "Отменить", Key.Z, modifiers: Control);
+        Add("redo", "Повторить", Key.Z, modifiers: Control | Shift);
+        Add("pin", "Закрепить", Key.P, modifiers: Control);
+        Add("save", "Сохранить PNG", Key.S, modifiers: Control);
+        Add("copy", "Копировать", Key.C, modifiers: Control);
+        Add("cancel", "Закрыть", Key.Escape);
+        Add("confirm", "Копировать · второе сочетание", Key.Enter, action: "copy");
+        Add("all", "Выделить всё", Key.A, modifiers: Control);
+        Add("fullscreen", "Выбрать весь экран", Key.Space, action: "all");
+        Add("clear", "Очистить разметку", Key.Delete);
+        Add("togglebar", "Скрыть или вернуть панель", Key.Tab);
+        foreach (var (key, title) in new[] { (Key.Left, "Влево"), (Key.Right, "Вправо"), (Key.Up, "Вверх"), (Key.Down, "Вниз") })
         {
-            Id = id;
-            Title = title;
-            Scope = scope;
-            Default = key;
-            Action = action ?? id;
+            string id = key.ToString().ToLowerInvariant();
+            Add(id, title + " на 1 пиксель", key);
+            Add("fast" + id, title + " на 10 пикселей", key, modifiers: Shift);
+        }
+
+        Add("pin.copy", "Копировать", Key.C, "pin", Control, "copy");
+        Add("pin.save", "Сохранить PNG", Key.S, "pin", Control, "save");
+        Add("pin.cancel", "Закрыть", Key.Escape, "pin", action: "cancel");
+        Add("pin.zoomin", "Увеличить", Key.OemPlus, "pin", Control, "zoomin");
+        Add("pin.zoomout", "Уменьшить", Key.OemMinus, "pin", Control, "zoomout");
+        Add("pin.zoomreset", "Исходный размер", Key.D0, "pin", Control, "zoomreset");
+        if (testMode) return;
+        try { if (File.Exists(path)) Read(File.ReadAllLines(path)); }
+        catch (IOException) { }
+        catch (UnauthorizedAccessException) { }
+    }
+
+    private static void Add(string id, string title, Key key, string scope = "editor", int modifiers = 0, string action = null)
+    {
+        int data = key == Key.None ? 0 : KeyInterop.VirtualKeyFromKey(key) | modifiers;
+        Commands.Add(new Command(id, title, data, scope, action ?? id));
+        keys[id] = data;
+    }
+
+    private static void Read(IEnumerable<string> lines)
+    {
+        values.Clear();
+        foreach (var line in lines)
+        {
+            int p = line.IndexOf('=');
+            if (p > 0) values[line[..p]] = line[(p + 1)..];
+        }
+        foreach (var command in Commands)
+        {
+            int value = Number("key." + command.Id, command.Default);
+            keys[command.Id] = value == 0 || Valid(value, command.Scope) ? value : command.Default;
         }
     }
 
-    /// Keep a stable storage path across product name changes.
-    internal static class Prefs
+    private static string Get(string id, string fallback) => values.GetValueOrDefault(id, fallback);
+    private static int Number(string id, int fallback) =>
+        int.TryParse(Get(id, ""), NumberStyles.Integer, CultureInfo.InvariantCulture, out int n) ? n : fallback;
+
+    private static void Set(string id, string value)
     {
-        public const string Brand = "Snapvik";
-        public static readonly string[] Globals =
-            { "area", "window", "display", "menu", "open", "quick", "timer", "settings", "closePins" };
-        internal static readonly string[] Tools =
-            { "select", "pen", "line", "arrow", "box", "highlight", "text", "redact", "number", "color", "width",
-              "undo", "redo", "pin", "save", "copy", "cancel" };
-        internal static readonly List<Command> Commands = new List<Command>();
-        private static readonly Dictionary<string,string> values = new Dictionary<string,string>();
-        private static readonly Dictionary<string,Keys> keys = new Dictionary<string,Keys>();
-        private static readonly string path = Path.Combine(
-            Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "Sadovikov", "Capture", "preferences.ini");
-        private static readonly bool testMode = Environment.GetCommandLineArgs().Contains("--self-test");
-        private static bool warned;
+        if (Get(id, null) == value) return;
+        values[id] = value;
+        Save();
+    }
 
-        static Prefs()
+    private static void Save()
+    {
+        if (testMode) return;
+        try
         {
-            Add("area", "Снимок области", Keys.Control | Keys.Shift | Keys.D2, "global");
-            Add("window", "Снимок окна", Keys.None, "global");
-            Add("display", "Весь экран", Keys.None, "global");
-            Add("menu", "Открыть меню", Keys.None, "global");
-            Add("open", "Открыть файл", Keys.None, "global");
-            Add("quick", "Сразу в буфер", Keys.None, "global");
-            Add("timer", "Сменить таймер", Keys.None, "global");
-            Add("settings", "Настройки", Keys.None, "global");
-            Add("closePins", "Закрыть все закреплённые", Keys.None, "global");
+            Directory.CreateDirectory(Path.GetDirectoryName(path));
+            string temp = path + ".tmp";
+            File.WriteAllLines(temp, values.Select(pair => pair.Key + "=" + pair.Value));
+            File.Move(temp, path, true);
+        }
+        catch (Exception ex) when (ex is IOException || ex is UnauthorizedAccessException)
+        {
+            if (!warned) MessageBox.Show("Не удалось записать настройки. Изменения действуют до выхода из программы.", Brand);
+            warned = true;
+        }
+    }
 
-            Add("select", "Выделение", Keys.V);
-            Add("pen", "Карандаш", Keys.P);
-            Add("line", "Линия", Keys.L);
-            Add("arrow", "Стрелка", Keys.A);
-            Add("box", "Прямоугольник", Keys.R);
-            Add("highlight", "Маркер", Keys.H);
-            Add("text", "Текст", Keys.T);
-            Add("redact", "Скрыть данные", Keys.X);
-            Add("number", "Номер", Keys.N);
-            Add("color", "Цвет", Keys.None);
-            Add("width", "Толщина линии", Keys.None);
-            Add("undo", "Отменить", Keys.Control | Keys.Z);
-            Add("redo", "Повторить", Keys.Control | Keys.Shift | Keys.Z);
-            Add("pin", "Закрепить", Keys.Control | Keys.P);
-            Add("save", "Сохранить PNG", Keys.Control | Keys.S);
-            Add("copy", "Копировать", Keys.Control | Keys.C);
-            Add("cancel", "Закрыть", Keys.Escape);
-            Add("confirm", "Копировать ещё одной клавишей", Keys.Enter, "editor", "copy");
-            Add("all", "Выделить всё", Keys.Control | Keys.A);
-            Add("fullscreen", "Выбрать весь экран", Keys.Space, "editor", "all");
-            Add("clear", "Очистить разметку", Keys.Delete);
-            Add("togglebar", "Скрыть или вернуть панель", Keys.Tab);
-            foreach (var direction in new[] { Keys.Left, Keys.Right, Keys.Up, Keys.Down })
-            {
-                string id = direction.ToString().ToLowerInvariant();
-                string title = direction == Keys.Left ? "Влево" : direction == Keys.Right ? "Вправо" :
-                               direction == Keys.Up ? "Вверх" : "Вниз";
-                Add(id, title + " на 1 пиксель", direction);
-                Add("fast" + id, title + " на 10 пикселей", Keys.Shift | direction);
-            }
-            Add("pin.copy", "Копировать", Keys.Control | Keys.C, "pin", "copy");
-            Add("pin.save", "Сохранить PNG", Keys.Control | Keys.S, "pin", "save");
-            Add("pin.cancel", "Закрыть", Keys.Escape, "pin", "cancel");
-            Add("pin.zoomin", "Увеличить", Keys.Control | Keys.Oemplus, "pin", "zoomin");
-            Add("pin.zoomout", "Уменьшить", Keys.Control | Keys.OemMinus, "pin", "zoomout");
-            Add("pin.zoomreset", "Исходный размер", Keys.Control | Keys.D0, "pin", "zoomreset");
-            if (!testMode)
-            {
-                try { if (File.Exists(path)) Read(File.ReadAllLines(path)); }
-                catch (IOException) { }
-                catch (UnauthorizedAccessException) { }
-            }
+    internal static bool Quick { get => Get("quick", "0") == "1"; set => Set("quick", value ? "1" : "0"); }
+    internal static bool FirstRun { get => Get("welcome", "0") != "1"; set => Set("welcome", value ? "0" : "1"); }
+    internal static Color Ink
+    {
+        get
+        {
+            int rgb = Number("ink", 0xff453a);
+            return Color.FromRgb((byte)(rgb >> 16), (byte)(rgb >> 8), (byte)rgb);
         }
+        set => Set("ink", (unchecked((int)0xff000000) | value.R << 16 | value.G << 8 | value.B).ToString(CultureInfo.InvariantCulture));
+    }
 
-        private static void Add(string id, string title, Keys key, string scope = "editor", string action = null)
-        {
-            Commands.Add(new Command(id, title, key, scope, action));
-            keys[id] = key;
-        }
+    internal static int Stroke
+    {
+        get { int width = Number("stroke", 3); return width is >= 1 and <= 32 ? width : 3; }
+        set => Set("stroke", value.ToString(CultureInfo.InvariantCulture));
+    }
 
-        private static void Read(IEnumerable<string> lines)
-        {
-            values.Clear();
-            foreach (var line in lines)
-            {
-                int p = line.IndexOf('=');
-                if (p > 0) values[line.Substring(0, p)] = line.Substring(p + 1);
-            }
-            foreach (var cmd in Commands)
-            {
-                int key;
-                keys[cmd.Id] = int.TryParse(Get("key." + cmd.Id, ""), out key) &&
-                    (key == 0 || Valid((Keys)key, cmd.Scope)) ? (Keys)key : cmd.Default;
-            }
-        }
+    private static string Mouse(string id, string[] allowed, string fallback)
+    {
+        string action = Get(id, fallback);
+        return allowed.Contains(action) ? action : fallback;
+    }
+    internal static string LeftClick { get => Mouse("leftclick", TrayActions, "menu"); set => Set("leftclick", value); }
+    internal static string RightClick { get => Mouse("rightclick", TrayActions, "area"); set => Set("rightclick", value); }
+    internal static string DoubleClick { get => Mouse("doubleclick", SelectionActions, "copy"); set => Set("doubleclick", value); }
+    internal static string PinDoubleClick { get => Mouse("pindoubleclick", PinActions, "zoomreset"); set => Set("pindoubleclick", value); }
+    internal static string PinLeft { get => Mouse("pinleft", PinButtons, "copy"); set => Set("pinleft", value); }
+    internal static string PinRight { get => Mouse("pinright", PinButtons, "cancel"); set => Set("pinright", value); }
 
-        private static string Get(string id, string fallback)
-        {
-            string value;
-            return values.TryGetValue(id, out value) ? value : fallback;
-        }
+    internal static string Title(string id) => id switch
+    {
+        "tray" => "Контекстное меню",
+        "" => "Без действия",
+        "zoomin" or "zoomout" or "zoomreset" => Title("pin." + id),
+        _ => Commands.Find(c => c.Id == id)?.Title ?? id
+    };
 
-        private static void Set(string id, string value)
+    internal static int Binding(string id) => keys.GetValueOrDefault(id);
+    internal static string Label(string id) => Format(Binding(id));
+    internal static string Format(int data)
+    {
+        int vk = data & KeyCode;
+        if (vk == 0) return "";
+        string title = vk switch
         {
-            if (Get(id, null) == value) return;
-            values[id] = value;
-            Save();
-        }
+            >= 48 and <= 57 => ((char)vk).ToString(),
+            >= 96 and <= 105 => "Num " + (vk - 96),
+            8 => "Backspace", 13 => "Enter", 27 => "Esc", 32 => "Пробел", 44 => "PrtSc",
+            37 => "←", 38 => "↑", 39 => "→", 40 => "↓",
+            186 => ";", 187 => "+", 188 => ",", 189 => "−", 190 => ".", 191 => "/", 192 => "`",
+            219 => "[", 220 => "\\", 221 => "]", 222 => "'",
+            _ => KeyInterop.KeyFromVirtualKey(vk).ToString()
+        };
+        return ((data & Control) != 0 ? "Ctrl+" : "") + ((data & Alt) != 0 ? "Alt+" : "") +
+               ((data & Shift) != 0 ? "Shift+" : "") + title;
+    }
 
-        private static void Save()
+    internal static int Data(KeyEventArgs e)
+    {
+        var key = e.Key switch
         {
-            if (testMode) return;
-            try
-            {
-                Directory.CreateDirectory(Path.GetDirectoryName(path));
-                string temp = path + ".tmp";
-                File.WriteAllLines(temp, values.Select(pair => pair.Key + "=" + pair.Value));
-                if (File.Exists(path)) File.Replace(temp, path, null);
-                else File.Move(temp, path);
-            }
-            catch (Exception ex) when (ex is IOException || ex is UnauthorizedAccessException)
-            {
-                if (!warned) MessageBox.Show("Не удалось записать настройки. Изменения действуют до выхода из программы.", Brand);
-                warned = true;
-            }
-        }
+            Key.System => e.SystemKey, Key.ImeProcessed => e.ImeProcessedKey,
+            Key.DeadCharProcessed => e.DeadCharProcessedKey, _ => e.Key
+        };
+        return Encode(key, e.KeyboardDevice.Modifiers);
+    }
 
-        public static bool Quick { get { return Get("quick", "0") == "1"; } set { Set("quick", value ? "1" : "0"); } }
-        public static bool FirstRun { get { return Get("welcome", "0") != "1"; } set { Set("welcome", value ? "0" : "1"); } }
-        public static Color Ink
-        {
-            get
-            {
-                int rgb;
-                return int.TryParse(Get("ink", ""), out rgb) ? Color.FromArgb(unchecked((int)0xff000000) | rgb)
-                    : Color.FromArgb(255, 69, 58);
-            }
-            set { Set("ink", value.ToArgb().ToString()); }
-        }
-        public static int Stroke
-        {
-            get { int w; return int.TryParse(Get("stroke", ""), out w) && w >= 1 && w <= 32 ? w : 3; }
-            set { Set("stroke", value.ToString()); }
-        }
-        public static string LeftClick { get { return Mouse("leftclick", "menu"); } set { Set("leftclick", value); } }
-        public static string RightClick { get { return Mouse("rightclick", "area"); } set { Set("rightclick", value); } }
-        public static string DoubleClick { get { return Get("doubleclick", "copy"); } set { Set("doubleclick", value); } }
-        public static string PinDoubleClick { get { return Get("pindoubleclick", "zoomreset"); } set { Set("pindoubleclick", value); } }
-        public static string PinLeft { get { return Get("pinleft", "copy"); } set { Set("pinleft", value); } }
-        public static string PinRight { get { return Get("pinright", "cancel"); } set { Set("pinright", value); } }
-        private static string Mouse(string id, string fallback)
-        {
-            string current = Get(id, fallback);
-            return Globals.Contains(current) || current == "tray" ? current : fallback;
-        }
-        public static string Title(string id)
-        {
-            if (id == "tray") return "Контекстное меню";
-            if (id == "") return "Без действия";
-            var c = Commands.Find(x => x.Id == id);
-            return c == null ? id : c.Title;
-        }
-        public static Keys Binding(string id) { Keys k; return keys.TryGetValue(id, out k) ? k : Keys.None; }
-        public static string Label(string id) { return Format(Binding(id)); }
-        public static string Format(Keys data)
-        {
-            var key = data & Keys.KeyCode;
-            if (key == Keys.None) return "";
-            string title = key.ToString();
-            if ((int)key >= (int)Keys.D0 && (int)key <= (int)Keys.D9) title = ((int)key - (int)Keys.D0).ToString();
-            switch (key)
-            {
-                case Keys.Return: title = "Enter"; break;
-                case Keys.Escape: title = "Esc"; break;
-                case Keys.Oemplus: title = "+"; break;
-                case Keys.OemMinus: title = "−"; break;
-                case Keys.Oemcomma: title = ","; break;
-                case Keys.OemPeriod: title = "."; break;
-                case Keys.Snapshot: title = "PrtSc"; break;
-            }
-            return ((data & Keys.Control) != 0 ? "Ctrl+" : "") + ((data & Keys.Alt) != 0 ? "Alt+" : "") +
-                   ((data & Keys.Shift) != 0 ? "Shift+" : "") + title;
-        }
-        internal static bool Valid(Keys data, string scope)
-        {
-            Keys k = data & Keys.KeyCode;
-            if ((int)k < 8 || (int)k > 254 || (data & ~(Keys.Control | Keys.Alt | Keys.Shift | Keys.KeyCode)) != 0)
-                return false;
-            switch (k)
-            {
-                case Keys.ShiftKey: case Keys.ControlKey: case Keys.Menu: case Keys.LWin: case Keys.RWin:
-                case Keys.LShiftKey: case Keys.RShiftKey: case Keys.LControlKey: case Keys.RControlKey:
-                case Keys.LMenu: case Keys.RMenu: case Keys.CapsLock: return false;
-            }
-            if (scope != "global") return true;
-            return (data & (Keys.Control | Keys.Alt)) != 0 || k == Keys.PrintScreen ||
-                ((int)k >= (int)Keys.F1 && (int)k <= (int)Keys.F24);
-        }
-        public static string Match(Keys keyData, string scope)
-        {
-            if (keyData == Keys.None) return "";
-            var cmd = Commands.Find(c => c.Scope == scope && Binding(c.Id) == keyData);
-            return cmd == null ? "" : cmd.Action;
-        }
-        internal static string Assign(Command command, Keys data)
-        {
-            if (data != Keys.None)
-            {
-                if (!Valid(data, command.Scope))
-                    return command.Scope == "global" ? "Добавьте Ctrl или Alt либо выберите F-клавишу." : "Выберите другую клавишу.";
-                var collision = Commands.Find(c => c.Id != command.Id && Binding(c.Id) == data &&
-                    (c.Scope == command.Scope || c.Scope == "global" || command.Scope == "global"));
-                if (collision != null) return "Уже назначено для «" + collision.Title + "».";
-            }
-            keys[command.Id] = data;
-            Set("key." + command.Id, ((int)data).ToString());
-            return "";
-        }
+    private static int Encode(Key key, ModifierKeys modifiers)
+    {
+        if ((modifiers & ModifierKeys.Windows) != 0) return 0;
+        int vk = KeyInterop.VirtualKeyFromKey(key);
+        if (vk == 0) return 0;
+        return vk | ((modifiers & ModifierKeys.Control) != 0 ? Control : 0)
+                  | ((modifiers & ModifierKeys.Alt) != 0 ? Alt : 0)
+                  | ((modifiers & ModifierKeys.Shift) != 0 ? Shift : 0);
+    }
 
-        internal static IEnumerable<string> Ordered()
-        {
-            return Get("order", "").Split(',').Where(Tools.Contains).Concat(Tools).Distinct();
-        }
-        internal static bool Visible(string id) { return Get("hide." + id, "0") == "0"; }
-        internal static void SetVisible(string id, bool visible) { Set("hide." + id, visible ? "0" : "1"); }
-        public static IEnumerable<string> Toolbar() { return Ordered().Where(Visible); }
-        internal static void Move(string id, int offset)
-        {
-            var order = Ordered().ToList();
-            int idx = order.IndexOf(id), next = idx + offset;
-            if (idx < 0 || next < 0 || next >= order.Count) return;
-            order.RemoveAt(idx);
-            order.Insert(next, id);
-            Set("order", string.Join(",", order));
-        }
-        internal static void Reset()
-        {
-            foreach (var cmd in Commands)
-            {
-                keys[cmd.Id] = cmd.Default;
-                values.Remove("key." + cmd.Id);
-                values.Remove("hide." + cmd.Id);
-            }
-            foreach (string k in new[] { "order", "leftclick", "rightclick", "doubleclick", "pindoubleclick", "pinleft", "pinright" }) values.Remove(k);
-            Save();
-        }
+    internal static bool Valid(int data, string scope)
+    {
+        int vk = data & KeyCode;
+        if (vk is < 8 or > 254 or 16 or 17 or 18 or 20 or 91 or 92 or (>= 160 and <= 165) ||
+            (data & ~(Control | Alt | Shift | KeyCode)) != 0 || KeyInterop.KeyFromVirtualKey(vk) == Key.None)
+            return false;
+        return scope != "global" || (data & (Control | Alt)) != 0 || vk == 44 || vk is >= 112 and <= 135;
+    }
 
-        internal static void SelfTest()
+    internal static string Match(KeyEventArgs e, string scope) => Match(Data(e), scope);
+    internal static string Match(int data, string scope) =>
+        data == 0 ? "" : Commands.Find(c => c.Scope == scope && Binding(c.Id) == data)?.Action ?? "";
+
+    internal static string Assign(Command command, int data)
+    {
+        if (data != 0)
         {
-            if (!testMode) throw new InvalidOperationException();
-            var cmd = Commands.Find(c => c.Id == "pen");
-            if (Assign(cmd, Keys.A) == "" || Assign(cmd, Keys.B) != "" || Match(Keys.B, "editor") != "pen")
-                throw new Exception("Conflict check failed");
-            Move("copy", -1);
-            SetVisible("line", false);
-            var expected = Toolbar().ToArray();
-            if (expected.Contains("line") || expected[expected.Length - 3] != "copy") throw new Exception("Toolbar layout");
-            var snapshot = values.Select(x => x.Key + "=" + x.Value).ToArray();
-            Reset();
-            Read(snapshot);
-            if (!expected.SequenceEqual(Toolbar()) || Binding("pen") != Keys.B) throw new Exception("Restore preferences");
-            Reset();
-            if (Match(Keys.P, "editor") != "pen" || !Toolbar().SequenceEqual(Tools) ||
-                Match(Keys.Enter, "editor") != "copy" || Match(Keys.Control | Keys.C, "pin") != "copy")
-                throw new Exception("Default bindings");
+            if (!Valid(data, command.Scope))
+                return command.Scope == "global" ? "Добавьте Ctrl или Alt либо выберите F-клавишу или PrtSc." : "Выберите другую клавишу.";
+            var collision = Commands.Find(c => c.Id != command.Id && Binding(c.Id) == data &&
+                (c.Scope == command.Scope || c.Scope == "global" || command.Scope == "global"));
+            if (collision != null) return "Уже назначено для «" + collision.Title + "».";
         }
+        keys[command.Id] = data;
+        Set("key." + command.Id, data.ToString(CultureInfo.InvariantCulture));
+        return "";
+    }
+
+    internal static IEnumerable<string> Ordered() => Get("order", "").Split(',').Where(Tools.Contains).Concat(Tools).Distinct();
+    internal static bool Visible(string id) => Get("hide." + id, "0") == "0";
+    internal static void SetVisible(string id, bool visible) => Set("hide." + id, visible ? "0" : "1");
+    internal static IEnumerable<string> Toolbar() => Ordered().Where(Visible);
+
+    internal static void Move(string id, int offset)
+    {
+        var order = Ordered().ToList();
+        int idx = order.IndexOf(id), next = idx + offset;
+        if (idx < 0 || next < 0 || next >= order.Count) return;
+        order.RemoveAt(idx);
+        order.Insert(next, id);
+        Set("order", string.Join(",", order));
+    }
+
+    internal static void Reset()
+    {
+        foreach (var cmd in Commands)
+        {
+            keys[cmd.Id] = cmd.Default;
+            values.Remove("key." + cmd.Id);
+            values.Remove("hide." + cmd.Id);
+        }
+        foreach (string k in new[] { "order", "leftclick", "rightclick", "doubleclick", "pindoubleclick", "pinleft", "pinright" })
+            values.Remove(k);
+        Save();
+    }
+
+    internal static void SelfTest()
+    {
+        if (!testMode) throw new InvalidOperationException();
+        if (Commands.Count != 45 || Commands.Select(c => c.Id).Distinct().Count() != 45 ||
+            Tools.Length != 17 || !Tools.All(id => Commands.Any(c => c.Id == id)))
+            throw new Exception("Incomplete controls");
+        if (Binding("area") != 196658 || Match(Encode(Key.Enter, ModifierKeys.None), "editor") != "copy" ||
+            Match(Encode(Key.C, ModifierKeys.Control), "pin") != "copy" || Format(196658) != "Ctrl+Shift+2")
+            throw new Exception("Default virtual key translation");
+        Read(new[] { "key.area=393299", "key.pen=66", "key.line=0", "key.pin.cancel=27", "ink=-65536", "stroke=8",
+                     "welcome=1", "quick=1", "leftclick=timer", "rightclick=tray", "doubleclick=pin", "pinleft=zoomout",
+                     "pinright=", "pindoubleclick=save", "order=copy,copy,bogus,pen", "hide.box=1" });
+        if (Binding("area") != Encode(Key.S, ModifierKeys.Control | ModifierKeys.Alt) ||
+            Match(66, "editor") != "pen" || Match(76, "editor") != "" || Match(27, "pin") != "cancel" ||
+            Ink != Colors.Red || Stroke != 8 || FirstRun || !Quick || LeftClick != "timer" || RightClick != "tray" ||
+            DoubleClick != "pin" || PinLeft != "zoomout" || PinRight != "" || PinDoubleClick != "save" ||
+            Toolbar().Count() != 16 || Toolbar().First() != "copy" || Visible("box"))
+            throw new Exception("Legacy profile migration");
+        var cmd = Commands.Find(c => c.Id == "pen");
+        if (Assign(cmd, 65) == "" || Assign(cmd, 393299) == "" || Assign(cmd, 66) != "")
+            throw new Exception("Conflict validation");
+        Move("copy", 1);
+        SetVisible("line", false);
+        Ink = Color.FromRgb(11, 92, 250);
+        var expected = Toolbar().ToArray();
+        if (expected.Contains("line") || expected[1] != "copy") throw new Exception("Toolbar layout");
+        var snapshot = values.Select(x => x.Key + "=" + x.Value).ToArray();
+        Reset();
+        Read(snapshot);
+        if (!expected.SequenceEqual(Toolbar()) || Binding("pen") != 66 || Ink != Color.FromRgb(11, 92, 250))
+            throw new Exception("Restore preferences");
+        Reset();
+        if (Match(80, "editor") != "pen" || !Toolbar().SequenceEqual(Tools) ||
+            LeftClick != "menu" || PinRight != "cancel" || !Quick || Stroke != 8)
+            throw new Exception("Reset preferences");
+        Read(Array.Empty<string>());
     }
 }
