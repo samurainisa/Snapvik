@@ -1,0 +1,62 @@
+name: Attach verified Windows binaries to a draft
+on:
+  workflow_dispatch:
+    inputs:
+      run_id:
+        description: Successful Windows workflow run ID
+        required: true
+        type: string
+      tag:
+        description: Existing draft release tag (vX.Y.Z), with SHA256SUMS.txt attached
+        required: true
+        type: string
+
+permissions: {}
+jobs:
+  attach:
+    if: github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    timeout-minutes: 8
+    permissions:
+      actions: read
+      contents: write
+    steps:
+      - name: Verify the build and attach both EXEs without publishing
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+          RUN: ${{ inputs.run_id }}
+          TAG: ${{ inputs.tag }}
+        run: |
+          set -euo pipefail
+          [[ "$TAG" =~ ^v[0-9]+\.[0-9]+\.[0-9]+$ && "$RUN" =~ ^[0-9]+$ ]]
+          base="repos/$GH_REPO"
+          gh api "$base/actions/runs/$RUN" | jq -e --arg repo "$GH_REPO" '
+            .conclusion == "success" and .path == ".github/workflows/windows.yml"
+            and .head_repository.full_name == $repo and .event != "pull_request"'
+          gh api "$base/releases?per_page=100" | jq -e --arg tag "$TAG" '
+            .[] | select(.tag_name == $tag and .draft)' > draft.json
+          rid=$(jq -er .id draft.json)
+          sums=$(jq -er '.assets[] | select(.name == "SHA256SUMS.txt" and .state == "uploaded") | .id' draft.json)
+          gh api -H 'Accept: application/octet-stream' "$base/releases/assets/$sums" > sums.txt
+          gh run download "$RUN" --name Snapvik-Windows --dir package
+          cd package
+          for arch in x64 x86; do
+            name="Snapvik-${TAG#v}-windows-$arch.exe"
+            [[ -f "$name" && ! -L "$name" ]]
+            sha=$(awk -v file="$name" '$2 == file { print $1 }' ../sums.txt)
+            [[ "$sha" =~ ^[a-f0-9]{64}$ ]]
+            printf '%s  %s\n' "$sha" "$name" | sha256sum --check
+          done
+          for arch in x64 x86; do
+            name="Snapvik-${TAG#v}-windows-$arch.exe"
+            gh api "$base/releases/$rid" > ../current.json
+            jq -e --arg tag "$TAG" '.draft and .tag_name == $tag' ../current.json
+            if ! jq -e --arg name "$name" '.assets | any(.name == $name)' ../current.json; then
+              gh release upload "$TAG" "$name"
+            fi
+            digest="sha256:$(sha256sum "$name" | cut -d' ' -f1)"
+            gh api "$base/releases/$rid" | jq -e --arg name "$name" --arg digest "$digest" '
+              .draft and (.assets | any(.name == $name and .state == "uploaded" and .digest == $digest))'
+          done
