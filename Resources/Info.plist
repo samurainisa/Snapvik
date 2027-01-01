@@ -2,20 +2,20 @@
 <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
 <plist version="1.0">
 <dict>
-  <key>CFBundleName</key><string>Sadov</string>
-  <key>CFBundleDisplayName</key><string>Sadov</string>
-  <key>CFBundleExecutable</key><string>Sadov</string>
+  <key>CFBundleName</key><string>Snapvik</string>
+  <key>CFBundleDisplayName</key><string>Snapvik</string>
+  <key>CFBundleExecutable</key><string>Snapvik</string>
   <key>CFBundleIdentifier</key><string>com.samurainisa.Sadov</string>
   <key>CFBundlePackageType</key><string>APPL</string>
-  <key>CFBundleIconFile</key><string>Sadov</string>
-  <key>CFBundleShortVersionString</key><string>1.0.0</string>
-  <key>CFBundleVersion</key><string>1</string>
+  <key>CFBundleIconFile</key><string>Snapvik</string>
+  <key>CFBundleShortVersionString</key><string>1.1.0</string>
+  <key>CFBundleVersion</key><string>2</string>
   <key>CFBundleDevelopmentRegion</key><string>ru</string>
   <key>LSMinimumSystemVersion</key><string>14.0</string>
   <key>LSUIElement</key><true/>
   <key>LSMultipleInstancesProhibited</key><true/>
   <key>NSHighResolutionCapable</key><true/>
-  <key>NSScreenCaptureUsageDescription</key><string>Sadov делает снимок экрана по вашей команде. Снимки остаются на Mac.</string>
+  <key>NSScreenCaptureUsageDescription</key><string>Snapvik делает снимок экрана по вашей команде. Снимки остаются на Mac.</string>
   <key>NSHumanReadableCopyright</key><string>© 2027 Sadovikov</string>
 </dict>
 </plist>

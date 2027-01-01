@@ -1,5 +1,4 @@
 import AppKit
-import Carbon.HIToolbox
 
 final class OverlayWindow: NSWindow {
     override var canBecomeKey: Bool { true }
@@ -7,7 +6,7 @@ final class OverlayWindow: NSWindow {
 
     init(screen: NSScreen, canvas: Canvas) {
         super.init(contentRect: screen.frame, styleMask: .borderless, backing: .buffered, defer: false)
-        title = "Sadov · Разметка"
+        title = "Snapvik · Разметка"
         isReleasedWhenClosed = false
         hasShadow = false
         backgroundColor = .black
@@ -42,7 +41,8 @@ final class Canvas: NSView, NSTextFieldDelegate {
     private let image: CGImage
     private let extent: CGRect
     private let markup = Markup()
-    private let palette = Palette()
+    private let palette: Palette
+    private let bindings: Bindings
     private let quick: Bool
     private let mint = NSColor(srgbRed: 0.39, green: 0.95, blue: 0.80, alpha: 1)
     private var selected = CGRect.zero
@@ -63,7 +63,10 @@ final class Canvas: NSView, NSTextFieldDelegate {
     override var isOpaque: Bool { true }
     override func acceptsFirstMouse(for event: NSEvent?) -> Bool { true }
 
-    init(image: CGImage, size: CGSize, imageSize: CGSize? = nil, full: Bool = false, quick: Bool = false) {
+    init(image: CGImage, size: CGSize, imageSize: CGSize? = nil, full: Bool = false, quick: Bool = false,
+         bindings: Bindings? = nil) {
+        self.bindings = bindings ?? .shared
+        palette = Palette(bindings: self.bindings)
         self.image = image
         self.quick = quick
         extent = CGRect(origin: .zero, size: imageSize ?? size)
@@ -89,7 +92,7 @@ final class Canvas: NSView, NSTextFieldDelegate {
     required init?(coder: NSCoder) { fatalError("Programmatic view") }
 
     private func refresh() {
-        palette.isHidden = !hasSelection || drag != nil || !showTools || isPicking
+        palette.isHidden = !hasSelection || drag != nil || !showTools || isPicking || palette.isEmpty
         if !palette.isHidden {
             palette.update(tool: tool, color: ink, width: thickness, canUndo: markup.canUndo, canRedo: markup.canRedo)
             let x = min(bounds.maxX - palette.frame.width - 14, max(bounds.minX + 14, selected.midX - palette.frame.width / 2))
@@ -166,7 +169,10 @@ final class Canvas: NSView, NSTextFieldDelegate {
         } else if hasSelection && selected.contains(p) {
             switch tool {
             case .select:
-                if event.clickCount == 2 { output(.copy); return }
+                if event.clickCount == 2 {
+                    palette.trigger(bindings.doubleClick, anchor: p, in: self)
+                    return
+                }
                 drag = .move
                 NSCursor.closedHand.set()
             case .text: startText(at: p)
@@ -314,48 +320,42 @@ final class Canvas: NSView, NSTextFieldDelegate {
         refresh()
     }
 
-    func handleCommand(_ event: NSEvent) -> Bool {
-        guard event.modifierFlags.contains(.command), input == nil, !isPicking, drag == nil else { return false }
-        switch Int(event.keyCode) {
-        case kVK_ANSI_C: output(.copy)
-        case kVK_ANSI_S: output(.save)
-        case kVK_ANSI_P: output(.pin)
-        case kVK_ANSI_A: selected = extent; refresh()
-        case kVK_ANSI_W: onCancel?()
-        case kVK_ANSI_Z: act(event.modifierFlags.contains(.shift) ? .redo : .undo)
-        default: return false
-        }
-        return true
+    override func menu(for event: NSEvent) -> NSMenu? {
+        guard drag == nil else { return nil }
+        return palette.contextMenu(hasSelection: hasSelection && !isPicking)
     }
 
-    override func keyDown(with event: NSEvent) {
-        if event.keyCode == kVK_Escape { onCancel?(); return }
-        guard !isPicking, drag == nil else { return }
-        if handleCommand(event) { return }
-        let keys: [Int: MarkTool] = [kVK_ANSI_V: .select, kVK_ANSI_P: .pen, kVK_ANSI_L: .line,
-            kVK_ANSI_A: .arrow, kVK_ANSI_R: .box, kVK_ANSI_H: .highlight, kVK_ANSI_T: .text,
-            kVK_ANSI_X: .redact, kVK_ANSI_N: .number]
-        let code = Int(event.keyCode)
-        guard hasSelection else {
-            if code == kVK_Space { selected = extent; refresh() }
-            return
+    @discardableResult
+    func handleCommand(_ event: NSEvent) -> Bool {
+        guard input == nil, let id = bindings.action(event, in: .editor) else { return false }
+        if id == "cancel" || id == "close" { onCancel?(); return true }
+        guard !isPicking, drag == nil else { return false }
+        if id == "all" || (id == "full" && !hasSelection) {
+            selected = extent
+            refresh()
+            return true
         }
-        if let chosen = keys[code] { act(.tool(chosen)); return }
-        switch code {
-        case kVK_Return, kVK_ANSI_KeypadEnter: output(.copy)
-        case kVK_Tab: showTools.toggle()
-        case kVK_Delete, kVK_ForwardDelete: markup.clear()
-        case kVK_LeftArrow, kVK_RightArrow, kVK_DownArrow, kVK_UpArrow:
-            let step = (event.modifierFlags.contains(.shift) ? 10 : 1) / pixelScale
-            let dx: CGFloat = code == kVK_LeftArrow ? -step : (code == kVK_RightArrow ? step : 0)
-            let dy: CGFloat = code == kVK_DownArrow ? -step : (code == kVK_UpArrow ? step : 0)
+        guard hasSelection else { return true }
+        switch id {
+        case "toolbar": showTools.toggle()
+        case "clear", "clearForward": markup.clear()
+        case "left", "right", "up", "down", "left10", "right10", "up10", "down10":
+            let step = (id.hasSuffix("10") ? 10 : 1) / pixelScale
+            let dx: CGFloat = id.hasPrefix("left") ? -step : (id.hasPrefix("right") ? step : 0)
+            let dy: CGFloat = id.hasPrefix("down") ? -step : (id.hasPrefix("up") ? step : 0)
             selected.origin = clamped(CGPoint(x: selected.minX + dx, y: selected.minY + dy),
                                       to: CGRect(x: 0, y: 0, width: extent.width - selected.width,
                                                  height: extent.height - selected.height))
-        default: break
+        default:
+            let origin = CGPoint(x: selected.midX, y: selected.midY)
+            palette.trigger(id, anchor: origin, in: self)
+            return true
         }
         refresh()
+        return true
     }
+
+    override func keyDown(with event: NSEvent) { handleCommand(event) }
 
     override func cancelOperation(_ sender: Any?) { onCancel?() }
 
@@ -371,9 +371,12 @@ final class Canvas: NSView, NSTextFieldDelegate {
         dim.fill()
 
         if isPicking || !hasSelection {
-            let hint = isPicking ? "Выберите окно    ·    Esc  Отмена" :
-                (quick ? "Выделите область для копирования    ·    Esc  Отмена" :
-                    "Выделите область    ·    Пробел  Весь экран    ·    Esc  Отмена")
+            var hints = [isPicking ? "Выберите окно" : (quick ? "Выделите область для копирования" : "Выделите область")]
+            let full = bindings.label("full")
+            if !isPicking && !full.isEmpty { hints.append("\(full)  Весь экран") }
+            let close = ["cancel", "close"].map { bindings.label($0) }.first { !$0.isEmpty }
+            hints.append(close.map { "\($0)  Отмена" } ?? "Правый щелчок  Меню")
+            let hint = hints.joined(separator: "    ·    ")
             label(hint, center: CGPoint(x: bounds.midX, y: bounds.maxY - 72))
         }
         guard hasSelection else { return }

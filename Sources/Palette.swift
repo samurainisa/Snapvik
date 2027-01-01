@@ -7,10 +7,27 @@ enum PaletteAction {
 
 private enum PaletteItem {
     case command(PaletteAction), color, width
+
+    init?(_ id: String) {
+        switch id {
+        case "color": self = .color
+        case "width": self = .width
+        case "undo": self = .command(.undo)
+        case "redo": self = .command(.redo)
+        case "copy", "confirm", "confirmNum": self = .command(.copy)
+        case "save": self = .command(.save)
+        case "pin": self = .command(.pin)
+        case "cancel", "close": self = .command(.cancel)
+        default:
+            guard let tool = MarkTool(rawValue: id) else { return nil }
+            self = .command(.tool(tool))
+        }
+    }
 }
 
 private final class PaletteButton: NSButton {
     static let mint = NSColor(srgbRed: 0.39, green: 0.95, blue: 0.80, alpha: 1)
+    let spec: KeyCommand
     let item: PaletteItem
     private let symbol: String
     private var hoverArea: NSTrackingArea?
@@ -26,15 +43,16 @@ private final class PaletteButton: NSButton {
     var swatch: NSColor = .white { didSet { needsDisplay = true } }
     var showingMenu = false { didSet { needsDisplay = true } }
 
-    init(_ item: PaletteItem, _ symbol: String, _ label: String, _ key: String = "") {
+    init(_ item: PaletteItem, _ spec: KeyCommand, help: String) {
         self.item = item
-        self.symbol = symbol
+        self.spec = spec
+        self.symbol = spec.symbol
         super.init(frame: .zero)
         isBordered = false
         setButtonType(.momentaryChange)
         title = ""
-        toolTip = key.isEmpty ? label : "\(label)   \(key)"
-        setAccessibilityLabel(label)
+        toolTip = help
+        setAccessibilityLabel(spec.label)
         setAccessibilityHelp(toolTip)
         focusRingType = .exterior
     }
@@ -122,33 +140,12 @@ final class Palette: NSView {
     private var color: NSColor = .white
     private var strokeWidth: CGFloat = 3
     private var separators: [NSRect] = []
-    private let groups: [[PaletteButton]] = [
-        [
-            PaletteButton(.command(.tool(.select)), "cursorarrow", "Выделение", "V"),
-            PaletteButton(.command(.tool(.pen)), "pencil", "Карандаш", "P"),
-            PaletteButton(.command(.tool(.line)), "line.diagonal", "Линия", "L"),
-            PaletteButton(.command(.tool(.arrow)), "arrow.up.right", "Стрелка", "A"),
-            PaletteButton(.command(.tool(.box)), "rectangle", "Прямоугольник", "R"),
-            PaletteButton(.command(.tool(.highlight)), "highlighter", "Маркер", "H"),
-            PaletteButton(.command(.tool(.text)), "textformat", "Текст", "T"),
-            PaletteButton(.command(.tool(.redact)), "eye.slash", "Скрыть данные", "X"),
-            PaletteButton(.command(.tool(.number)), "1.circle", "Номер", "N")
-        ], [
-            PaletteButton(.color, "", "Цвет"),
-            PaletteButton(.width, "lineweight", "Толщина линии")
-        ], [
-            PaletteButton(.command(.undo), "arrow.uturn.backward", "Отменить", "⌘Z"),
-            PaletteButton(.command(.redo), "arrow.uturn.forward", "Повторить", "⇧⌘Z")
-        ], [
-            PaletteButton(.command(.pin), "pin", "Закрепить поверх окон", "⌘P"),
-            PaletteButton(.command(.save), "square.and.arrow.down", "Сохранить", "⌘S"),
-            PaletteButton(.command(.copy), "doc.on.doc", "Копировать", "⌘C или ↩")
-        ], [
-            PaletteButton(.command(.cancel), "xmark", "Закрыть", "Esc")
-        ]
-    ]
+    private var groups = [[PaletteButton]]()
+    private let bindings: Bindings
+    var isEmpty: Bool { groups.isEmpty }
 
-    init() {
+    init(bindings: Bindings? = nil) {
+        self.bindings = bindings ?? .shared
         super.init(frame: .zero)
         appearance = NSAppearance(named: .darkAqua)
         wantsLayer = true
@@ -158,7 +155,14 @@ final class Palette: NSView {
         setAccessibilityElement(true)
         setAccessibilityRole(.toolbar)
         setAccessibilityLabel("Разметка снимка")
-        for button in groups.joined() {
+        for id in self.bindings.visible {
+            guard let spec = KeyCommand.byID[id], let item = PaletteItem(id) else { continue }
+            let button = PaletteButton(item, spec, help: self.bindings.help(spec.id))
+            if let last = groups.last?.last, last.spec.group == spec.group {
+                groups[groups.count - 1].append(button)
+            } else {
+                groups.append([button])
+            }
             button.target = self
             button.action = #selector(activate(_:))
             addSubview(button)
@@ -194,6 +198,7 @@ final class Palette: NSView {
     func fit(maxWidth: CGFloat) -> CGSize {
         let padding: CGFloat = 6, height: CGFloat = 32, gap: CGFloat = 11
         let buttons = groups.flatMap { $0 }
+        if buttons.isEmpty { setFrameSize(.zero); return .zero }
         let available = max(34, floor(maxWidth) - 2 * padding)
         let basicWidth = CGFloat(buttons.count) * 34 + CGFloat(groups.count - 1) * gap
         let extraLabelWidth: CGFloat = 88
@@ -255,11 +260,28 @@ final class Palette: NSView {
     }
 
     @objc private func activate(_ sender: PaletteButton) {
-        let menu = NSMenu()
-        switch sender.item {
-        case .command(let action):
+        trigger(sender.spec.id, anchor: sender.frame.origin, in: self)
+    }
+
+    /// Keep a keyboard route to controls removed from the visible palette.
+    func trigger(_ id: String, anchor: CGPoint, in view: NSView) {
+        guard let item = PaletteItem(id) else { return }
+        if case .command(let action) = item {
             onAction?(action)
             return
+        }
+        let button = groups.joined().first { $0.spec.id == id }
+        let origin = isHidden ? nil : button?.frame.origin
+        button?.showingMenu = true
+        defer { button?.showingMenu = false }
+        let at = origin.map { CGPoint(x: $0.x, y: -4) } ?? anchor
+        choices(for: item).popUp(positioning: nil, at: at, in: origin == nil ? view : self)
+    }
+
+    private func choices(for item: PaletteItem) -> NSMenu {
+        let menu = NSMenu()
+        switch item {
+        case .command: break
         case .color:
             let swatches: [(String, NSColor)] = [
                 ("Красный", .systemRed), ("Оранжевый", .systemOrange), ("Жёлтый", .systemYellow),
@@ -292,9 +314,34 @@ final class Palette: NSView {
                 }
             }
         }
-        sender.showingMenu = true
-        defer { sender.showingMenu = false }
-        menu.popUp(positioning: nil, at: NSPoint(x: sender.frame.minX, y: -4), in: self)
+        return menu
+    }
+
+    /// The context menu is always reachable, even when every button is hidden.
+    func contextMenu(hasSelection: Bool) -> NSMenu {
+        let menu = NSMenu()
+        var last: Int?
+        for spec in KeyCommand.toolbar where hasSelection || spec.id == "cancel" {
+            guard let item = PaletteItem(spec.id) else { continue }
+            if let last, last != spec.group { menu.addItem(.separator()) }
+            last = spec.group
+            let row = NSMenuItem(title: bindings.help(spec.id), action: nil, keyEquivalent: "")
+            row.image = NSImage(systemSymbolName: spec.symbol, accessibilityDescription: nil)
+            switch item {
+            case .command:
+                row.representedObject = spec.id
+                row.target = self
+                row.action = #selector(menuCommand(_:))
+            case .color, .width: row.submenu = choices(for: item)
+            }
+            menu.addItem(row)
+        }
+        return menu
+    }
+
+    @objc private func menuCommand(_ sender: NSMenuItem) {
+        guard let id = sender.representedObject as? String else { return }
+        trigger(id, anchor: .zero, in: self)
     }
 
     @objc private func chooseColor(_ item: NSMenuItem) {

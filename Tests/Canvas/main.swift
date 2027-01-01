@@ -17,7 +17,7 @@ final class Editor {
     var results: [(Output, CGImage)] = []
     var cancelled = false
 
-    init(quick: Bool = false, full: Bool = false, imageSize: CGSize? = nil) {
+    init(quick: Bool = false, full: Bool = false, imageSize: CGSize? = nil, bindings: Bindings? = nil) {
         let size = CGSize(width: 800, height: 500)
         let extent = imageSize ?? size
         let image = CGContext(data: nil, width: Int(extent.width * 2), height: Int(extent.height * 2),
@@ -28,7 +28,7 @@ final class Editor {
         // Two one-pixel registration marks let us verify keyboard nudges.
         image.setFillColor(NSColor.black.cgColor)
         for x in [200, 211] { image.fill(CGRect(x: x, y: 0, width: 1, height: image.height)) }
-        canvas = Canvas(image: image.makeImage()!, size: size, imageSize: imageSize, full: full, quick: quick)
+        canvas = Canvas(image: image.makeImage()!, size: size, imageSize: imageSize, full: full, quick: quick, bindings: bindings)
         palette = canvas.subviews.compactMap { $0 as? Palette }.first!
         window = OverlayWindow(screen: NSScreen.main!, canvas: canvas)
         window.setFrame(CGRect(origin: CGPoint(x: -50000, y: -50000), size: size), display: false)
@@ -224,4 +224,82 @@ testSelection()
 testAnnotation()
 testText()
 testModes()
+initialCursor.set()
+
+@MainActor
+func testBindings() {
+    let suite = "ControlsTest.\(UUID().uuidString)"
+    let defaults = UserDefaults(suiteName: suite)!
+    defer { defaults.removePersistentDomain(forName: suite) }
+    defaults.set(3, forKey: "shortcut")
+    let profile = Bindings(defaults: defaults)
+    check(profile.keys("area") == ["⇧", "⌘", "1"], "Legacy preference was lost")
+    check(KeyCommand.all.count == KeyCommand.byID.count, "Duplicate command identifiers")
+    for command in KeyCommand.all {
+        check(NSImage(systemSymbolName: command.symbol, accessibilityDescription: nil) != nil,
+              "Missing symbol for \(command.label)")
+    }
+    check(!profile.assign("area", KeyChord(kVK_ANSI_S)), "Global unmodified letter should be rejected")
+    check(!profile.assign("area", KeyChord(kVK_ANSI_P, .command)), "Global/editor collision")
+    check(profile.label("area") == "⇧⌘1", "Rejected assignment replaced a working key")
+    check(!profile.assign("save", KeyChord(kVK_ANSI_C, .command)), "Local collision")
+    check(profile.assign("pinCopy", KeyChord(kVK_ANSI_S)), "Different contexts should allow the same letter")
+    check(profile.assign("arrow", KeyChord(kVK_ANSI_S)), "Editor letter rejected")
+    check(profile.assign("save", KeyChord(kVK_ANSI_K, [.command, .option])), "Chord assignment")
+    check(profile.assign("confirm", nil), "Disabling a key")
+    profile.listen("display")
+    profile.record(KeyChord(kVK_Escape))
+    check(profile.recording == nil && profile.keys("display").isEmpty, "Recorder did not cancel")
+    let window = KeySettingsWindow(bindings: profile)
+    profile.listen("display")
+    let sample = Editor(full: true, bindings: profile)
+    let event = sample.keyEvent(kVK_ANSI_D, [.command, .shift, .capsLock])
+    window.sendEvent(event)
+    check(profile.label("display") == "⇧⌘D" && profile.recording == nil, "Recorder did not capture chord")
+    check(!window.isVisible, "Recorder test showed a window")
+    window.close()
+
+    profile.setVisible("pen", false)
+    profile.move(IndexSet(integer: 15), to: 0)
+    profile.doubleClick = "pin"
+    profile.pinDoubleClick = "pinSave"
+    profile.pinFirst = "pinClose"
+    check(profile.pinSecond == "pinCopy", "Duplicate pin command should swap buttons")
+    profile.pinSecond = "none"
+    profile.rightClick = "quick"
+    profile.leftClick = "bindings"
+    let restored = Bindings(defaults: defaults)
+    check(restored.chords == profile.chords && restored.visible == profile.visible, "Control profile failed to persist")
+    check(restored.pinFirst == "pinClose" && restored.pinSecond == "none", "Pin buttons failed to persist")
+    check(restored.doubleClick == "pin" && restored.pinDoubleClick == "pinSave" &&
+          restored.rightClick == "quick" && restored.leftClick == "bindings", "Mouse profile failed to persist")
+    let editor = Editor(full: true, bindings: restored)
+    let buttons = editor.palette.subviews.compactMap { $0 as? NSButton }
+    check(buttons.count == 16 && buttons.first?.accessibilityLabel() == "Копировать", "Toolbar order or visibility")
+    check(buttons.first?.toolTip?.contains("↩") == false, "Tooltip shows disabled shortcut")
+    check(editor.button("Сохранить").toolTip?.contains("⌥⌘K") == true, "Tooltip has stale shortcut")
+    editor.key(kVK_Return)
+    check(editor.results.isEmpty, "Disabled key still performed action")
+    editor.key(kVK_ANSI_S)
+    check(editor.button("Стрелка").accessibilityValue() as? Int == 1, "Remapped tool was not selected")
+    editor.key(kVK_ANSI_K, [.command, .option])
+    editor.expect(.save, 1600, 1000)
+    editor.key(kVK_ANSI_V)
+    editor.mouse(.leftMouseDown, 350, 260, clicks: 2)
+    editor.expect(.pin, 1600, 1000)
+    check(restored.action(editor.keyEvent(kVK_ANSI_S, []), in: .pin) == "pinCopy", "Pinned key lookup")
+    for id in KeyCommand.defaultOrder { restored.setVisible(id, false) }
+    let empty = Editor(full: true, bindings: restored)
+    check(empty.palette.isHidden, "Completely hidden toolbar must not draw an empty box")
+    check(empty.palette.contextMenu(hasSelection: true).items.contains { $0.title.hasPrefix("Закрыть") },
+          "Context menu must provide an exit even when all buttons are hidden")
+    restored.reset()
+    let fresh = Bindings(defaults: defaults)
+    check(fresh.chords == KeyCommand.defaults && fresh.visible == KeyCommand.defaultOrder, "Reset failed")
+    check(fresh.pinFirst == "pinCopy" && fresh.pinSecond == "pinClose", "Pin action reset failed")
+    check(fresh.leftClick == "menu" && fresh.rightClick == "area", "Mouse action reset failed")
+    print("PASS Shortcut recorder, conflict handling, migration, persistence, remapping, toolbar, mouse and reset")
+}
+
+MainActor.assumeIsolated { testBindings() }
 initialCursor.set()

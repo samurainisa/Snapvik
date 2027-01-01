@@ -3,26 +3,23 @@ import SwiftUI
 import ServiceManagement
 
 enum MenuAction {
-    case capture(CaptureKind), openImage, permission, closePins, quit
+    case capture(CaptureKind), openImage, permission, closePins, bindings, quit
 }
 
 @MainActor @Observable
 final class MenuState {
     var settings = false
     var access = false
-    var requested = UserDefaults.standard.bool(forKey: "asked")
+    var requested = UserDefaults.standard.bool(forKey: "access.prompt.snapvik")
     var login = false
     var approval = false
     var pinCount = 0
-    var shortcut = Shortcut.commandTwo
-    var shortcutActive = false
     var message: String?
     var quick = UserDefaults.standard.bool(forKey: "quick") {
         didSet { UserDefaults.standard.set(quick, forKey: "quick") }
     }
     var delay = 0
     var perform: ((MenuAction) -> Void)?
-    var changeShortcut: ((Shortcut) -> Void)?
 
     func refresh() {
         access = CGPreflightScreenCaptureAccess()
@@ -85,8 +82,9 @@ private struct TileStyle: ButtonStyle {
     }
 }
 
-struct SadovMenu: View {
+struct SnapvikMenu: View {
     @Bindable var state: MenuState
+    private let bindings = Bindings.shared
     @Environment(\.colorScheme) private var scheme
     private var accent: Color { scheme == .dark ? Color(red: 0.39, green: 0.95, blue: 0.80) :
         Color(red: 0, green: 0.40, blue: 0.34) }
@@ -105,7 +103,7 @@ struct SadovMenu: View {
                     Image(systemName: "lock.shield").font(.title2).foregroundStyle(accent).accessibilityHidden(true)
                     VStack(alignment: .leading, spacing: 3) {
                         Text("Доступ к экрану").fontWeight(.medium)
-                        Text(state.requested ? "Включите Sadov в macOS" : "Нужен для снимков").font(.caption).foregroundStyle(.secondary)
+                        Text(state.requested ? "Включите Snapvik в macOS" : "Нужен для снимков").font(.caption).foregroundStyle(.secondary)
                     }
                     Spacer()
                     Button(state.requested ? "Настройки" : "Разрешить") { state.perform?(.permission) }
@@ -130,7 +128,7 @@ struct SadovMenu: View {
             } else {
                 Image(nsImage: NSApplication.shared.applicationIconImage)
                     .resizable().frame(width: 32, height: 32).accessibilityHidden(true)
-                Text("Sadov").font(.system(size: 19, weight: .bold, design: .rounded))
+                Text("Snapvik").font(.system(size: 19, weight: .bold, design: .rounded))
             }
             Spacer()
             if !state.settings {
@@ -152,11 +150,11 @@ struct SadovMenu: View {
                     .frame(minWidth: 26, minHeight: 28)
                     .foregroundStyle(state.delay > 0 ? accent : .secondary)
                 }.menuStyle(.borderlessButton).menuIndicator(.hidden).fixedSize()
-                    .accessibilityLabel("Таймер снимка").help("Таймер снимка")
+                    .accessibilityLabel("Таймер снимка").help(bindings.help("timer"))
                 Button { state.settings = true; state.message = nil } label: {
                     Image(systemName: "gearshape").font(.system(size: 16)).frame(width: 28, height: 28)
                 }.buttonStyle(.plain).foregroundStyle(.secondary).accessibilityLabel("Настройки")
-                    .help("Настройки").keyboardShortcut(",", modifiers: .command)
+                    .help(bindings.help("settings")).keyboardShortcut(",", modifiers: .command)
             } else {
                 Text("v\(Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String ?? "1.0")")
                     .font(.caption).foregroundStyle(.secondary)
@@ -170,15 +168,24 @@ struct SadovMenu: View {
                 HStack(spacing: 10) {
                     Image(systemName: "viewfinder").font(.system(size: 20, weight: .medium))
                     Text("Выбрать область").font(.system(size: 14, weight: .semibold))
+                        .lineLimit(1).minimumScaleFactor(0.82)
                     Spacer(minLength: 0)
-                    if state.shortcutActive {
+                    let keys = bindings.keys("area")
+                    if keys.count > 3 || keys.contains(where: { $0.count > 3 }) {
+                        Text(keys.joined()).font(.system(size: 12, weight: .semibold))
+                            .lineLimit(1).minimumScaleFactor(0.82)
+                            .padding(.horizontal, 7).frame(height: 22)
+                            .background(.black.opacity(0.08), in: .rect(cornerRadius: 5))
+                            .layoutPriority(1)
+                    } else if !keys.isEmpty {
                         HStack(spacing: 3) {
-                            ForEach(state.shortcut.keys, id: \.self) { key in
+                            ForEach(keys, id: \.self) { key in
                                 Text(key).font(.system(size: 12, weight: .semibold))
-                                    .frame(width: 21, height: 22)
+                                    .padding(.horizontal, 4)
+                                    .frame(minWidth: 21, minHeight: 22)
                                     .background(.black.opacity(0.08), in: .rect(cornerRadius: 5))
                             }
-                        }
+                        }.lineLimit(1).minimumScaleFactor(0.7)
                     }
                 }.padding(.horizontal, 14).frame(height: 52)
             }.buttonStyle(TileStyle(primary: true))
@@ -189,11 +196,11 @@ struct SadovMenu: View {
             HStack {
                 Button { state.perform?(.openImage) } label: {
                     Label("Открыть файл", systemImage: "photo").padding(.vertical, 6)
-                }.buttonStyle(.plain).foregroundStyle(.secondary).keyboardShortcut("o")
+                }.buttonStyle(.plain).foregroundStyle(.secondary).keyboardShortcut("o").help(bindings.help("open"))
                 Spacer()
                 Toggle("Сразу в буфер", isOn: $state.quick)
                     .toggleStyle(.switch).controlSize(.small)
-                    .help("Копировать снимок без разметки")
+                    .help(bindings.help("quick"))
             }.padding(.horizontal, 3).padding(.top, 4)
             if state.pinCount > 0 {
                 Button("Закрыть закреплённые снимки (\(state.pinCount))") { state.perform?(.closePins) }
@@ -208,20 +215,21 @@ struct SadovMenu: View {
                 Image(systemName: symbol).font(.system(size: 15))
                 Text(title).fontWeight(.medium)
             }.frame(maxWidth: .infinity, minHeight: 44)
-        }.buttonStyle(TileStyle())
+        }.buttonStyle(TileStyle()).help(bindings.help(kind == .window ? "window" : "display"))
     }
 
     private var preferences: some View {
         VStack(spacing: 13) {
-            HStack {
-                Text("Снимок области")
-                Spacer()
-                Picker("Сочетание клавиш", selection: Binding(get: { state.shortcut }, set: { state.changeShortcut?($0) })) {
-                    ForEach(Shortcut.allCases, id: \.self) { value in
-                        Text(value.keys.joined(separator: " ")).tag(value)
-                    }
-                }.labelsHidden().frame(width: 108)
+            Button { state.perform?(.bindings) } label: {
+                HStack(spacing: 8) {
+                    Image(systemName: "keyboard").font(.system(size: 16)).foregroundStyle(accent)
+                    Text("Клавиши, мышь и панель").fontWeight(.medium)
+                    Spacer()
+                    Image(systemName: "chevron.right").foregroundStyle(.secondary)
+                }.padding(.horizontal, 12).frame(height: 40)
             }
+            .buttonStyle(TileStyle())
+            .help(bindings.help("bindings"))
             HStack {
                 Text("Запускать при входе")
                 Spacer()
@@ -233,26 +241,29 @@ struct SadovMenu: View {
             }
             Divider()
             VStack(spacing: 7) {
-                hint("Копировать", "↩  или  ⌘ C")
-                hint("Сохранить PNG", "⌘ S")
-                hint("Закрепить поверх окон", "⌘ P")
-                hint("Скрыть панель", "Tab")
-                hint("Закрыть редактор", "Esc")
+                hint("Снимок области", ["area"])
+                hint("Копировать", ["confirm", "copy"])
+                hint("Сохранить PNG", ["save"])
+                hint("Закрепить поверх окон", ["pin"])
+                hint("Скрыть панель", ["toolbar"])
+                hint("Закрыть редактор", ["cancel", "close"])
             }.font(.callout).foregroundStyle(.secondary)
             Divider()
             HStack {
                 Link("GitHub", destination: URL(string: "https://github.com/samurainisa/Sadov")!)
                 Spacer()
-                Button("Завершить Sadov") { state.perform?(.quit) }.keyboardShortcut("q")
+                Button("Завершить Snapvik") { state.perform?(.quit) }.keyboardShortcut("q")
             }
         }
     }
 
-    private func hint(_ title: String, _ key: String) -> some View {
-        HStack {
+    private func hint(_ title: String, _ commands: [String]) -> some View {
+        let keys = commands.map { bindings.label($0) }.filter { !$0.isEmpty }
+        return HStack {
             Text(title)
             Spacer()
-            Text(key).fontWeight(.medium)
+            Text(keys.isEmpty ? "—" : keys.joined(separator: "  или  "))
+                .fontWeight(.medium).lineLimit(1).minimumScaleFactor(0.75)
         }
     }
 }

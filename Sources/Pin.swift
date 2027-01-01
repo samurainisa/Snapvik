@@ -89,19 +89,26 @@ private final class PinPanel: NSPanel, NSWindowDelegate {
     @objc func copyPin() { owner?.onCopy?(snapshot) }
     @objc func savePin() { owner?.onSave?(snapshot) }
 
-    override func performKeyEquivalent(with event: NSEvent) -> Bool {
-        guard event.modifierFlags.intersection([.command, .option, .control, .shift]) == .command
-        else { return super.performKeyEquivalent(with: event) }
-        switch event.keyCode {
-        case 8: copyPin()
-        case 1: savePin()
-        case 13: close()
-        case 29: resetSize()
-        case 24: magnify(by: 1.15)
-        case 27: magnify(by: 1 / 1.15)
-        default: return super.performKeyEquivalent(with: event)
+    @discardableResult
+    func performAction(_ id: String?) -> Bool {
+        switch id {
+        case "pinCopy": copyPin()
+        case "pinSave": savePin()
+        case "pinClose", "pinWindow": close()
+        case "pinReset": resetSize()
+        case "zoomIn": magnify(by: 1.15)
+        case "zoomOut": magnify(by: 1 / 1.15)
+        default: return false
         }
         return true
+    }
+
+    override func performKeyEquivalent(with event: NSEvent) -> Bool {
+        performAction(Bindings.shared.action(event, in: .pin)) || super.performKeyEquivalent(with: event)
+    }
+
+    override func keyDown(with event: NSEvent) {
+        performAction(Bindings.shared.action(event, in: .pin))
     }
 
     override func cancelOperation(_ sender: Any?) { close() }
@@ -111,6 +118,7 @@ private final class PinView: NSView {
     private var panel: PinPanel? { window as? PinPanel }
     private let controls = NSView()
     private var hover: NSTrackingArea?
+    private var buttonIDs: [String] = []
 
     override init(frame: NSRect) {
         super.init(frame: frame)
@@ -125,27 +133,44 @@ private final class PinView: NSView {
         controls.isHidden = true
         addSubview(controls)
 
-        for (x, symbol, label, action) in [
-            (2, "doc.on.doc", "Скопировать  ⌘C", #selector(copyImage)),
-            (32, "xmark", "Закрыть  Esc", #selector(closeImage))
-        ] {
-            let icon = NSImage(systemSymbolName: symbol, accessibilityDescription: label) ?? NSImage()
-            let button = NSButton(image: icon, target: self, action: action)
-            button.frame = NSRect(x: x, y: 1, width: 28, height: 24)
-            button.isBordered = false
-            button.contentTintColor = .white
-            button.symbolConfiguration = .init(pointSize: 12, weight: .semibold)
-            button.toolTip = label
-            button.setAccessibilityLabel(label)
-            controls.addSubview(button)
+        updateButtons()
+    }
+
+    private func updateButtons() {
+        let bindings = Bindings.shared
+        let ids = [bindings.pinFirst, bindings.pinSecond].filter { $0 != "none" }
+        if ids != buttonIDs {
+            controls.subviews.forEach { $0.removeFromSuperview() }
+            buttonIDs = ids
+            for (offset, id) in ids.enumerated() {
+                guard let command = KeyCommand.byID[id] else { continue }
+                let icon = NSImage(systemSymbolName: command.symbol, accessibilityDescription: command.label) ?? NSImage()
+                let button = NSButton(image: icon, target: self, action: #selector(activateButton(_:)))
+                button.identifier = NSUserInterfaceItemIdentifier(id)
+                button.frame = NSRect(x: 2 + offset * 30, y: 1, width: 28, height: 24)
+                button.isBordered = false
+                button.contentTintColor = .white
+                button.symbolConfiguration = .init(pointSize: 12, weight: .semibold)
+                controls.addSubview(button)
+            }
+            needsLayout = true
         }
+        for (button, id) in zip(controls.subviews, ids) {
+            button.toolTip = bindings.help(id)
+            button.setAccessibilityLabel(button.toolTip)
+        }
+    }
+
+    @objc private func activateButton(_ sender: NSButton) {
+        panel?.performAction(sender.identifier?.rawValue)
     }
 
     required init?(coder: NSCoder) { nil }
 
     override func layout() {
         super.layout()
-        controls.frame = NSRect(x: bounds.width - 69, y: bounds.height - 33, width: 62, height: 26)
+        let width = CGFloat(buttonIDs.count * 30 + 2)
+        controls.frame = NSRect(x: bounds.width - width - 7, y: bounds.height - 33, width: width, height: 26)
     }
 
     override func updateTrackingAreas() {
@@ -155,15 +180,20 @@ private final class PinView: NSView {
                                   owner: self, userInfo: nil)
         hover = area
         addTrackingArea(area)
-        if let window { controls.isHidden = !bounds.contains(convert(window.mouseLocationOutsideOfEventStream, from: nil)) }
+        if let window {
+            controls.isHidden = buttonIDs.isEmpty || !bounds.contains(convert(window.mouseLocationOutsideOfEventStream, from: nil))
+        }
     }
 
-    override func mouseEntered(with event: NSEvent) { controls.isHidden = false }
+    override func mouseEntered(with event: NSEvent) {
+        updateButtons()
+        controls.isHidden = buttonIDs.isEmpty
+    }
     override func mouseExited(with event: NSEvent) { controls.isHidden = true }
     override func acceptsFirstMouse(for event: NSEvent?) -> Bool { true }
     override func mouseDown(with event: NSEvent) {
         panel?.makeKeyAndOrderFront(nil)
-        if event.clickCount == 2 { panel?.resetSize() }
+        if event.clickCount == 2 { panel?.performAction(Bindings.shared.pinDoubleClick) }
         else { panel?.performDrag(with: event) }
     }
 
@@ -177,18 +207,15 @@ private final class PinView: NSView {
         panel?.magnify(by: 1 + event.magnification, around: event.locationInWindow)
     }
 
-    @objc private func copyImage() { panel?.copyPin() }
-    @objc private func closeImage() { panel?.close() }
-
     override func menu(for event: NSEvent) -> NSMenu? {
         let menu = NSMenu()
-        for (label, action, key) in [
-            ("Скопировать", #selector(PinPanel.copyPin), "c"),
-            ("Сохранить…", #selector(PinPanel.savePin), "s"),
-            ("Исходный размер", #selector(PinPanel.resetSize), "0"),
-            ("Закрыть", #selector(NSWindow.close), "w")
+        for (id, action) in [
+            ("pinCopy", #selector(PinPanel.copyPin)),
+            ("pinSave", #selector(PinPanel.savePin)),
+            ("pinReset", #selector(PinPanel.resetSize)),
+            ("pinWindow", #selector(NSWindow.close))
         ] {
-            menu.addItem(withTitle: label, action: action, keyEquivalent: key).target = panel
+            menu.addItem(withTitle: Bindings.shared.help(id), action: action, keyEquivalent: "").target = panel
         }
         return menu
     }

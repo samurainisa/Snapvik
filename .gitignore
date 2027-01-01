@@ -3,3 +3,5 @@
 *.xcuserstate
 xcuserdata/
 *.zip
+package/
+self-test-error.txt
