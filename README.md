@@ -4,25 +4,25 @@
 <h1 align="center">Snapvik</h1>
 <p align="center">Снимки экрана, разметка и закрепление поверх окон на macOS и Windows.</p>
 <p align="center">
-  <a href="https://github.com/samurainisa/Sadov/releases/latest">Последний релиз</a>
+  <a href="https://github.com/samurainisa/Snapvik/releases/latest">Последний релиз</a>
   · <a href="#controls">Настроить управление</a>
   · <a href="#build">Собрать из исходников</a>
   · <a href="LICENSE">MIT</a>
 </p>
 
-![Редактор Snapvik с рамкой выделения, номером и стрелкой на тестовом пейзаже](Docs/Editor.jpg)
+![Редактор Snapvik для Windows с рамкой выделения, номером и стрелкой на тестовом пейзаже](Docs/Editor-windows.png)
 
 Нажмите **⇧⌘2** на Mac или **Ctrl+Shift+2** в Windows, обведите область и нажмите **Enter**. Снимок попадёт в буфер обмена. Включите **«Сразу в буфер»**, чтобы копировать область, как только отпустите кнопку мыши.
 
-## Скачать Snapvik 1.1.0
+## Скачать Snapvik
 
 | Платформа | Файл | Требования |
 | --- | --- | --- |
-| Mac с Apple Silicon | [ZIP для ARM64](https://github.com/samurainisa/Sadov/releases/download/v1.1.0/Snapvik-1.1.0-macos-arm64.zip) | macOS 14 или новее |
-| Windows 64 бит | [EXE для x64](https://github.com/samurainisa/Sadov/releases/download/v1.1.0/Snapvik-1.1.0-windows-x64.exe) | Windows 10 или 11, .NET Framework 4.8 |
-| Windows 32 бита | [EXE для x86](https://github.com/samurainisa/Sadov/releases/download/v1.1.0/Snapvik-1.1.0-windows-x86.exe) | Windows 10, .NET Framework 4.8 |
+| Mac с Apple Silicon · 1.1.0 | [ZIP для ARM64](https://github.com/samurainisa/Snapvik/releases/download/v1.1.0/Snapvik-1.1.0-macos-arm64.zip) | macOS 14 или новее |
+| Windows 64 бит · 1.2.0 | [EXE для x64](https://github.com/samurainisa/Snapvik/releases/download/v1.2.0/Snapvik-1.2.0-windows-x64.exe) | Windows 11 и поддерживаемые выпуски Windows 10 |
+| Windows 32 бита · 1.2.0 | [EXE для x86](https://github.com/samurainisa/Snapvik/releases/download/v1.2.0/Snapvik-1.2.0-windows-x86.exe) | Поддерживаемые 32-разрядные выпуски Windows 10 |
 
-[Контрольные суммы SHA-256](https://github.com/samurainisa/Sadov/releases/download/v1.1.0/SHA256SUMS.txt) · [Что изменилось](https://github.com/samurainisa/Sadov/releases/tag/v1.1.0)
+[Контрольные суммы SHA-256](https://github.com/samurainisa/Snapvik/releases/download/v1.2.0/SHA256SUMS.txt) · [Что изменилось](https://github.com/samurainisa/Snapvik/releases/tag/v1.2.0)
 
 ### macOS
 
@@ -39,9 +39,13 @@
 
 ### Windows
 
+Snapvik 1.2 использует WPF на .NET 10 LTS и подстраивается под светлую или тёмную тему Windows. В каждом EXE уже есть среда выполнения. [Системные требования .NET 10](https://github.com/dotnet/core/blob/main/release-notes/10.0/supported-os.md).
+
 1. Сохраните один EXE в папку, где он останется. Установщик не нужен. Запустите файл и щёлкните по мятному значку рядом с часами. Он может находиться в списке скрытых значков.
 2. Включите «Запуск при входе», если хотите запускать Snapvik вместе с Windows. После переноса EXE в другую папку включите автозапуск заново.
 3. Нажмите «Настройки», чтобы сменить сочетания. Если вы переназначили обе кнопки мыши, **Shift + щелчок по значку** откроет дополнительное меню.
+
+**Обновление с 1.1.0 в Windows.** Закройте Snapvik через меню в трее и запустите новый EXE. Он читает прежние настройки из `%LocalAppData%\Sadovikov\Capture\preferences.ini`. Если имя файла или путь изменились, включите «Запуск при входе» в новой версии, чтобы обновить путь.
 
 Сборка macOS подписана локально (ad hoc) и не проходила нотариальную проверку Apple. У EXE нет цифровой подписи издателя. Система может предупредить о скачанном приложении или заблокировать его запуск. Можно проверить исходный код и [собрать приложение самостоятельно](#build).
 
@@ -53,22 +57,34 @@
 <a id="controls"></a>
 ## Настроить управление
 
-На Mac откройте **шестерёнку → «Клавиши, мышь и панель»**. В Windows выберите **«Настройки»** в меню Snapvik. Изменения сохраняются на компьютере. На Mac доступны 50 команд клавиатуры, в Windows — 45.
+На Mac откройте **шестерёнку → «Клавиши, мышь и панель»**. В Windows выберите **«Настройки»** в меню Snapvik. Нажмите **Ctrl+F** и введите, например, «стрелка», чтобы найти команду и кнопку на панели. Изменения сохраняются на компьютере. На Mac доступны 50 команд клавиатуры, в Windows — 45.
 
 | Вкладка | Что можно изменить |
 | --- | --- |
 | Основные | Назначить сочетания для области, окна, экрана, меню, таймера и других команд |
 | Редактор | Выбрать клавиши инструментов, экспорта и перемещения рамки |
-| Закреплённые | Управлять масштабом, копированием, сохранением и закрытием снимков |
+| Закреплённые / Закрепление | Управлять масштабом, копированием, сохранением и закрытием снимков |
 | Мышь | Изменить действия левого и правого щелчка по значку, двойных щелчков и обеих кнопок над закреплённым снимком |
 | Панель | Показать, скрыть или переместить любую из 17 кнопок редактора |
 
-Нажмите на сочетание и введите новое. Если оно занято, выберите другое. Клавиши скрытых кнопок продолжают работать. Для перемещения кнопок используйте стрелки на Mac или «Выше» и «Ниже» в Windows. На Mac строки также можно перетаскивать. Внизу окна есть сброс настроек управления.
+Нажмите на сочетание и введите новое. Если оно занято, выберите другое. Клавиши скрытых кнопок продолжают работать. Порядок меняют стрелки рядом с названием каждой кнопки. На Mac строки также можно перетаскивать. В Windows при фокусе на переключателе видимости работают **Ctrl+↑** и **Ctrl+↓**. Внизу окна есть сброс настроек управления.
 
 <p align="center">
   <img src="Docs/Controls.png" alt="Изменение порядка и видимости кнопок на Mac" width="410">
   <img src="Docs/Controls-windows.png" alt="Переназначение инструментов в Windows" width="410">
 </p>
+
+<details>
+<summary>Больше скриншотов Windows</summary>
+
+| Светлая тема | Первый запуск |
+| --- | --- |
+| ![Меню](Docs/Menu-light-windows.png) | ![Приветствие](Docs/Welcome-windows.png) |
+
+![Настройки мыши](Docs/Mouse-windows.png)
+![Порядок кнопок](Docs/Toolbar-windows.png)
+
+</details>
 
 ## Съёмка и разметка
 
@@ -104,11 +120,11 @@ Snapvik делает снимок по команде. При экспорте �
 <a id="build"></a>
 ## Сборка и тестирование
 
-Клонируйте репозиторий. Адрес сохранился после переименования Sadov в Snapvik.
+Клонируйте репозиторий и перейдите в каталог проекта.
 
 ```sh
-git clone https://github.com/samurainisa/Sadov.git
-cd Sadov
+git clone https://github.com/samurainisa/Snapvik.git
+cd Snapvik
 ```
 
 **macOS.** Нужны macOS 14+, графическая сессия и актуальные Xcode Command Line Tools. Приложение использует Swift, AppKit, SwiftUI, ScreenCaptureKit и ServiceManagement. Архитектура сборки соответствует текущему Mac. Для подписи можно задать переменную окружения `SIGN_IDENTITY`.
@@ -119,16 +135,16 @@ cd Sadov
 open .build/Snapvik.app
 ```
 
-**Windows.** Нужны Visual Studio Build Tools с компонентами сборки классических приложений .NET и .NET Framework 4.8 Targeting Pack. В PowerShell выполните
+**Windows.** Для сборки установите [.NET 10 SDK](https://dotnet.microsoft.com/download/dotnet/10.0). В PowerShell из корня репозитория выполните
 
 ```powershell
 ./Scripts/build-windows.ps1 -Test
 ```
 
-Сценарий компилирует C# и Windows Forms для x64 и x86 в папку `.build` и запускает оба EXE с параметром `--self-test`. Для теста обоих файлов используйте 64-разрядную Windows. [Сборки Windows в GitHub Actions](https://github.com/samurainisa/Sadov/actions/workflows/windows.yml).
+Сценарий собирает WPF-проект `Windows/Snapvik.csproj` в автономные EXE для x64 и x86 в папке `.build` и запускает их с параметром `--self-test`. Для теста обоих файлов используйте 64-разрядную Windows. [Сборки Windows в GitHub Actions](https://github.com/samurainisa/Snapvik/actions/workflows/windows.yml).
 
 Автотесты работают на синтетических изображениях. Захват реального рабочего стола, регистрацию системных сочетаний и автозапуск стоит проверить на целевом компьютере.
 
 ## Лицензия
 
-[MIT](LICENSE) · [Иконка и заставка](Docs/Icon.md) · [Светлая тема на Mac](Docs/Menu-light.png)
+[MIT](LICENSE) · [Иконка и заставка](Docs/Icon.md) · [Светлая тема на Mac](Docs/Menu-light.png) · [Редактор на Mac](Docs/Editor.jpg)

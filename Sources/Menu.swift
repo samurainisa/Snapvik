@@ -250,7 +250,7 @@ struct SnapvikMenu: View {
             }.font(.callout).foregroundStyle(.secondary)
             Divider()
             HStack {
-                Link("GitHub", destination: URL(string: "https://github.com/samurainisa/Sadov")!)
+                Link("GitHub", destination: URL(string: "https://github.com/samurainisa/Snapvik")!)
                 Spacer()
                 Button("Завершить Snapvik") { state.perform?(.quit) }.keyboardShortcut("q")
             }
